@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
+import { parseCardFaces } from "../../shared/cards.ts";
 import { routeForSession } from "../auth/guard.ts";
 import { originAllowed } from "../auth/origin.ts";
 import { verifyPassword } from "../auth/password.ts";
@@ -15,7 +16,9 @@ import {
 import { getUserByUsername } from "../auth/users.ts";
 import type { Db } from "../db/connect.ts";
 import { chapterProgress } from "../progress.ts";
-import { queueCounts } from "../queue.ts";
+import { currentUnitId, nextDueTime, nextQueueItem, queueCounts, recordReview } from "../queue.ts";
+import { previewRatings } from "../scheduler.ts";
+import { utcDayStart } from "../utc-day.ts";
 import {
   clearedSessionCookieHeader,
   parseCookies,
@@ -78,6 +81,18 @@ function rejectCrossOrigin(req: IncomingMessage, res: ServerResponse): boolean {
   return true;
 }
 
+async function requireUser(
+  config: AppConfig,
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<{ id: number; username: string } | null> {
+  const { user, staleCookie } = await currentUser(config.db, req);
+  if (user) return user;
+  const headers = staleCookie ? { "set-cookie": clearedSessionCookieHeader(SESSION_COOKIE) } : {};
+  sendJson(res, 401, { error: "Unauthorized" }, headers);
+  return null;
+}
+
 async function handleLogin(config: AppConfig, req: IncomingMessage, res: ServerResponse, url: URL) {
   if (rejectCrossOrigin(req, res)) return;
   let body: LoginBody | null;
@@ -123,16 +138,82 @@ async function handleTheme(req: IncomingMessage, res: ServerResponse) {
 }
 
 async function handleMap(config: AppConfig, req: IncomingMessage, res: ServerResponse) {
-  const { user, staleCookie } = await currentUser(config.db, req);
-  if (!user) {
-    const headers = staleCookie ? { "set-cookie": clearedSessionCookieHeader(SESSION_COOKIE) } : {};
-    sendJson(res, 401, { error: "Unauthorized" }, headers);
-    return;
-  }
+  const user = await requireUser(config, req, res);
+  if (!user) return;
   sendJson(res, 200, {
     chapters: chapterProgress(config.db, user.id),
     counts: queueCounts(config.db, user.id),
   });
+}
+
+async function handleStudy(config: AppConfig, req: IncomingMessage, res: ServerResponse) {
+  const user = await requireUser(config, req, res);
+  if (!user) return;
+  const now = new Date();
+  const counts = queueCounts(config.db, user.id, now);
+  const queueItem = nextQueueItem(config.db, user.id, now);
+
+  if (!queueItem) {
+    const curriculumFinished = currentUnitId(config.db, user.id) === null;
+    const next = curriculumFinished ? null : nextDueTime(config.db, user.id, now);
+    const laterToday = next && next < utcDayStart(now, 1) ? next.toISOString() : null;
+    sendJson(res, 200, { counts, item: null, curriculumFinished, laterToday });
+    return;
+  }
+
+  const { front, back } = parseCardFaces(queueItem.frontJson, queueItem.backJson);
+  sendJson(res, 200, {
+    counts,
+    curriculumFinished: false,
+    laterToday: null,
+    item: {
+      cardId: queueItem.cardId,
+      unitTitle: queueItem.unitTitle,
+      unitKind: queueItem.unitKind,
+      isNew: queueItem.isNew,
+      front,
+      back,
+      previews: previewRatings(queueItem.row, now),
+    },
+  });
+}
+
+type RateBody = { cardId: number; rating: number };
+
+function parseRateBody(raw: unknown): RateBody | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const { cardId, rating } = raw as Record<string, unknown>;
+  if (typeof cardId !== "number" || !Number.isInteger(cardId)) return null;
+  if (typeof rating !== "number" || ![1, 2, 3, 4].includes(rating)) return null;
+  return { cardId, rating };
+}
+
+async function handleRate(config: AppConfig, req: IncomingMessage, res: ServerResponse) {
+  if (rejectCrossOrigin(req, res)) return;
+  const user = await requireUser(config, req, res);
+  if (!user) return;
+
+  let body: RateBody | null;
+  try {
+    body = parseRateBody(await readJsonBody(req));
+  } catch {
+    sendJson(res, 400, { error: "Invalid review." });
+    return;
+  }
+  if (!body) {
+    sendJson(res, 400, { error: "Invalid review." });
+    return;
+  }
+
+  const now = new Date();
+  const expected = nextQueueItem(config.db, user.id, now);
+  if (!expected || expected.cardId !== body.cardId) {
+    sendJson(res, 409, { error: "That card already moved on — showing your current card." });
+    return;
+  }
+
+  recordReview(config.db, user.id, body.cardId, body.rating, now);
+  sendJson(res, 200, { ok: true });
 }
 
 async function handleLogout(config: AppConfig, req: IncomingMessage, res: ServerResponse) {
@@ -172,6 +253,10 @@ async function handlePost(config: AppConfig, req: IncomingMessage, res: ServerRe
     await handleTheme(req, res);
     return;
   }
+  if (url.pathname === "/api/study/rate") {
+    await handleRate(config, req, res);
+    return;
+  }
   if (url.pathname === "/logout") {
     await handleLogout(config, req, res);
     return;
@@ -189,6 +274,10 @@ export async function handle(config: AppConfig, req: IncomingMessage, res: Serve
   }
   if (req.method === "GET" && url.pathname === "/api/map") {
     await handleMap(config, req, res);
+    return;
+  }
+  if (req.method === "GET" && url.pathname === "/api/study") {
+    await handleStudy(config, req, res);
     return;
   }
   if (req.method !== "GET" && req.method !== "HEAD") {

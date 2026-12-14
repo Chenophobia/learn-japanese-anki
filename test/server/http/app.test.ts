@@ -1,12 +1,22 @@
 import assert from "node:assert/strict";
 import type { Server } from "node:http";
-import { after, before, describe, it } from "node:test";
+import { after, afterEach, before, beforeEach, describe, it } from "node:test";
 import { eq } from "drizzle-orm";
 import { hashPassword } from "../../../src/server/auth/password.ts";
 import { createSession, SESSION_COOKIE, sessionMaxAge } from "../../../src/server/auth/session.ts";
 import type { Db } from "../../../src/server/db/connect.ts";
 import { first } from "../../../src/server/db/rows.ts";
-import { cards, chapters, sessions, units, users } from "../../../src/server/db/schema.ts";
+import {
+  cards,
+  chapters,
+  reviewLogs,
+  sessions,
+  units,
+  userCards,
+  users,
+} from "../../../src/server/db/schema.ts";
+import { recordReview } from "../../../src/server/queue.ts";
+import { Rating } from "../../../src/server/scheduler.ts";
 import { clientFixture, serve } from "./serve.ts";
 
 let base = "";
@@ -280,6 +290,246 @@ describe("GET /api/map", () => {
     assert.strictEqual(body.chapters[0].title, "Ch1");
     assert.strictEqual(body.chapters[0].units[0].status, "current");
     assert.deepStrictEqual(body.counts, { due: 0, newAvailable: 1 });
+  });
+});
+
+function makeKanaUnit(
+  testDb: Db,
+  chapterId: number,
+  order: number,
+  title: string,
+  dailyCap: number,
+) {
+  return first(
+    testDb
+      .insert(units)
+      .values({ chapterId, order, title, kind: "kana", dailyCap })
+      .returning()
+      .all(),
+  );
+}
+
+function makeKanaCard(testDb: Db, unitId: number, order: number, char: string) {
+  return first(
+    testDb
+      .insert(cards)
+      .values({
+        unitId,
+        order,
+        frontJson: JSON.stringify({ char }),
+        backJson: JSON.stringify({ romaji: char, mnemonic: "m" }),
+      })
+      .returning()
+      .all(),
+  );
+}
+
+async function seedUserIn(testDb: Db, username: string, password: string) {
+  return first(
+    testDb
+      .insert(users)
+      .values({
+        username,
+        passwordHash: await hashPassword(password),
+        createdAt: new Date().toISOString(),
+      })
+      .returning()
+      .all(),
+  );
+}
+
+describe("GET /api/study", () => {
+  let studyBase = "";
+  let studyServer: Server;
+  let studyDb: Db;
+
+  beforeEach(async () => {
+    ({ base: studyBase, server: studyServer, db: studyDb } = await serve(clientFixture()));
+  });
+
+  afterEach(() => {
+    studyServer.close();
+  });
+
+  it("refuses an anonymous visitor", async () => {
+    const res = await fetch(`${studyBase}/api/study`);
+    assert.strictEqual(res.status, 401);
+    assert.deepStrictEqual(await res.json(), { error: "Unauthorized" });
+  });
+
+  it("serves the current queue item with previews, never cached", async () => {
+    const user = await seedUserIn(studyDb, "study-ok", "pw-123456");
+    const session = await createSession(studyDb, user.id, false);
+    const ch = first(
+      studyDb.insert(chapters).values({ order: 1, title: "Ch1", kind: "kana" }).returning().all(),
+    );
+    const unit = makeKanaUnit(studyDb, ch.id, 1, "U1", 5);
+    const card = makeKanaCard(studyDb, unit.id, 1, "あ");
+
+    const res = await fetch(`${studyBase}/api/study`, {
+      headers: { cookie: sessionCookie(session.id) },
+    });
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(res.headers.get("cache-control"), "no-store");
+    const body = await res.json();
+    assert.strictEqual(body.item.cardId, card.id);
+    assert.strictEqual(body.item.unitTitle, "U1");
+    assert.strictEqual(body.item.unitKind, "kana");
+    assert.strictEqual(body.item.isNew, true);
+    assert.deepStrictEqual(body.item.front, { char: "あ" });
+    assert.deepStrictEqual(
+      body.item.previews.map((preview: { label: string }) => preview.label),
+      ["Again", "Hard", "Good", "Easy"],
+    );
+    assert.strictEqual(body.curriculumFinished, false);
+    assert.strictEqual(body.laterToday, null);
+  });
+
+  it("reports done for now when nothing is due and today's new cards are spent", async () => {
+    const user = await seedUserIn(studyDb, "study-done", "pw-123456");
+    const session = await createSession(studyDb, user.id, false);
+    const ch = first(
+      studyDb.insert(chapters).values({ order: 1, title: "Ch", kind: "kana" }).returning().all(),
+    );
+    const unit = makeKanaUnit(studyDb, ch.id, 1, "U1", 0);
+    makeKanaCard(studyDb, unit.id, 1, "あ");
+
+    const res = await fetch(`${studyBase}/api/study`, {
+      headers: { cookie: sessionCookie(session.id) },
+    });
+    const body = await res.json();
+    assert.strictEqual(body.item, null);
+    assert.strictEqual(body.curriculumFinished, false);
+    assert.strictEqual(body.laterToday, null);
+  });
+
+  it("reports curriculumFinished once every card is introduced", async () => {
+    const user = await seedUserIn(studyDb, "study-finished", "pw-123456");
+    const session = await createSession(studyDb, user.id, false);
+    const ch = first(
+      studyDb.insert(chapters).values({ order: 1, title: "Ch", kind: "kana" }).returning().all(),
+    );
+    const unit = makeKanaUnit(studyDb, ch.id, 1, "U1", 5);
+    const card = makeKanaCard(studyDb, unit.id, 1, "あ");
+    recordReview(studyDb, user.id, card.id, Rating.Easy);
+
+    const res = await fetch(`${studyBase}/api/study`, {
+      headers: { cookie: sessionCookie(session.id) },
+    });
+    const body = await res.json();
+    assert.strictEqual(body.item, null);
+    assert.strictEqual(body.curriculumFinished, true);
+    assert.strictEqual(body.laterToday, null);
+  });
+
+  it("reports laterToday when an introduced card comes back due later today", async () => {
+    const user = await seedUserIn(studyDb, "study-later", "pw-123456");
+    const session = await createSession(studyDb, user.id, false);
+    const ch = first(
+      studyDb.insert(chapters).values({ order: 1, title: "Ch", kind: "kana" }).returning().all(),
+    );
+    const unit1 = makeKanaUnit(studyDb, ch.id, 1, "U1", 1);
+    const unit2 = makeKanaUnit(studyDb, ch.id, 2, "U2", 1);
+    const card1 = makeKanaCard(studyDb, unit1.id, 1, "あ");
+    makeKanaCard(studyDb, unit2.id, 1, "い");
+    recordReview(studyDb, user.id, card1.id, Rating.Again);
+
+    const res = await fetch(`${studyBase}/api/study`, {
+      headers: { cookie: sessionCookie(session.id) },
+    });
+    const body = await res.json();
+    assert.strictEqual(body.item, null);
+    assert.strictEqual(body.curriculumFinished, false);
+    assert.strictEqual(typeof body.laterToday, "string");
+  });
+});
+
+describe("POST /api/study/rate", () => {
+  let rateBase = "";
+  let rateServer: Server;
+  let rateDb: Db;
+
+  beforeEach(async () => {
+    ({ base: rateBase, server: rateServer, db: rateDb } = await serve(clientFixture()));
+  });
+
+  afterEach(() => {
+    rateServer.close();
+  });
+
+  async function seedCard(username: string) {
+    const user = await seedUserIn(rateDb, username, "pw-123456");
+    const session = await createSession(rateDb, user.id, false);
+    const ch = first(
+      rateDb.insert(chapters).values({ order: 1, title: "Ch", kind: "kana" }).returning().all(),
+    );
+    const unit = makeKanaUnit(rateDb, ch.id, 1, "U1", 5);
+    const card = makeKanaCard(rateDb, unit.id, 1, "あ");
+    return { user, session, card };
+  }
+
+  async function rate(sessionId: string, body: unknown, origin = rateBase) {
+    return fetch(`${rateBase}/api/study/rate`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: sessionCookie(sessionId), origin },
+      body: JSON.stringify(body),
+    });
+  }
+
+  it("refuses an anonymous visitor", async () => {
+    const res = await fetch(`${rateBase}/api/study/rate`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: rateBase },
+      body: JSON.stringify({ cardId: 1, rating: 3 }),
+    });
+    assert.strictEqual(res.status, 401);
+  });
+
+  it("refuses a request from another origin", async () => {
+    const { session, card } = await seedCard("rate-cross-origin");
+    const res = await rate(session.id, { cardId: card.id, rating: 3 }, "https://evil.example");
+    assert.strictEqual(res.status, 403);
+  });
+
+  it("rejects a non-integer cardId or an out-of-range rating", async () => {
+    const { session, card } = await seedCard("rate-invalid");
+    const invalidBodies = [
+      { cardId: card.id, rating: 0 },
+      { cardId: card.id, rating: 5 },
+      { cardId: 1.5, rating: 3 },
+      { cardId: card.id },
+      {},
+    ];
+    for (const invalidBody of invalidBodies) {
+      const res = await rate(session.id, invalidBody);
+      assert.strictEqual(res.status, 400);
+      assert.deepStrictEqual(await res.json(), { error: "Invalid review." });
+    }
+  });
+
+  it("rejects a mismatched card with 409 and records nothing", async () => {
+    const { user, session, card } = await seedCard("rate-mismatch");
+    const res = await rate(session.id, { cardId: card.id + 1, rating: 3 });
+    assert.strictEqual(res.status, 409);
+    assert.deepStrictEqual(await res.json(), {
+      error: "That card already moved on — showing your current card.",
+    });
+    const rows = rateDb.select().from(reviewLogs).where(eq(reviewLogs.userId, user.id)).all();
+    assert.strictEqual(rows.length, 0);
+  });
+
+  it("accepts the expected card and records the review", async () => {
+    const { user, session, card } = await seedCard("rate-ok");
+    const res = await rate(session.id, { cardId: card.id, rating: 3 });
+    assert.strictEqual(res.status, 200);
+    assert.deepStrictEqual(await res.json(), { ok: true });
+
+    const logRow = first(
+      rateDb.select().from(reviewLogs).where(eq(reviewLogs.userId, user.id)).all(),
+    );
+    assert.strictEqual(logRow.rating, 3);
+    const ucRow = first(rateDb.select().from(userCards).where(eq(userCards.userId, user.id)).all());
+    assert.strictEqual(ucRow.cardId, card.id);
   });
 });
 
