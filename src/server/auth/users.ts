@@ -2,6 +2,14 @@ import { eq } from "drizzle-orm";
 import type { Db } from "../db/connect.ts";
 import { users } from "../db/schema.ts";
 
+export function getUserByUsername(
+  db: Db,
+  username: string,
+): { id: number; username: string; passwordHash: string } | null {
+  const [user] = db.select().from(users).where(eq(users.username, username)).limit(1).all();
+  return user ?? null;
+}
+
 export function usernameTaken(db: Db, username: string): boolean {
   const [taken] = db
     .select({ id: users.id })

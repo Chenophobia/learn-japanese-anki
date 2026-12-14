@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { parseCookies, themeOf } from "../../../src/server/http/cookies.ts";
+import {
+  clearedSessionCookieHeader,
+  parseCookies,
+  sessionCookieHeader,
+  themeOf,
+} from "../../../src/server/http/cookies.ts";
 
 describe("parseCookies", () => {
   it("reads every cookie and decodes values", () => {
@@ -25,5 +30,41 @@ describe("themeOf", () => {
     assert.strictEqual(themeOf(parseCookies("theme=dark")), "dark");
     assert.strictEqual(themeOf(parseCookies("theme=DARK")), "light");
     assert.strictEqual(themeOf(parseCookies("")), "light");
+  });
+});
+
+function withNodeEnv<T>(value: string | undefined, fn: () => T): T {
+  const original = process.env.NODE_ENV;
+  if (value === undefined) delete process.env.NODE_ENV;
+  else process.env.NODE_ENV = value;
+  try {
+    return fn();
+  } finally {
+    if (original === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = original;
+  }
+}
+
+describe("sessionCookieHeader", () => {
+  it("sets an http-only, SameSite=Lax cookie with the given lifetime", () => {
+    const header = withNodeEnv("test", () => sessionCookieHeader("session", "abc", 86400));
+    assert.match(header, /^session=abc; Path=\/; HttpOnly; SameSite=Lax; Max-Age=86400$/);
+  });
+
+  it("adds Secure only in production", () => {
+    const header = withNodeEnv("production", () => sessionCookieHeader("session", "abc", 86400));
+    assert.match(header, /; Secure$/);
+  });
+
+  it("encodes the value", () => {
+    const header = withNodeEnv("test", () => sessionCookieHeader("session", "a b", 1));
+    assert.match(header, /^session=a%20b;/);
+  });
+});
+
+describe("clearedSessionCookieHeader", () => {
+  it("expires the cookie immediately", () => {
+    const header = withNodeEnv("test", () => clearedSessionCookieHeader("session"));
+    assert.match(header, /^session=; Path=\/; HttpOnly; SameSite=Lax; Max-Age=0$/);
   });
 });

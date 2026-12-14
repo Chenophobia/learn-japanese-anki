@@ -20,3 +20,13 @@ export type Theme = "light" | "dark";
 export function themeOf(cookies: Map<string, string>): Theme {
   return cookies.get("theme") === "dark" ? "dark" : "light";
 }
+
+export function sessionCookieHeader(name: string, value: string, maxAge: number): string {
+  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  return `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
+}
+
+export function clearedSessionCookieHeader(name: string): string {
+  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  return `${name}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`;
+}
