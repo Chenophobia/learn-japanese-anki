@@ -75,7 +75,7 @@ async function assertChapterStructure(cdp, log, shot) {
     throw new Error(`expected ${EXPECTED_UNITS} units, found ${unitCount}`);
   }
   const numbers = await cdp.evalExpr(
-    `[...document.querySelectorAll("details > summary span.tabular-nums")].map((s) => s.textContent.trim())`,
+    `[...document.querySelectorAll('details > summary span.tabular-nums[aria-hidden="true"]')].map((s) => s.textContent.trim())`,
   );
   const first = numbers.at(0);
   const last = numbers.at(-1);
