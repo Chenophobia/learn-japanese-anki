@@ -1,4 +1,4 @@
-import { navigate } from "./router.ts";
+import { navigateOnClick } from "./router.ts";
 import { ThemeToggle } from "./ThemeToggle.tsx";
 
 const LINKS: ReadonlyArray<{ href: string; label: string }> = [
@@ -11,14 +11,6 @@ async function signOut() {
   const res = await fetch("/logout", { method: "POST" });
   const data = (await res.json()) as { redirectTo: string };
   window.location.href = data.redirectTo;
-}
-
-function onLinkClick(event: React.MouseEvent<HTMLAnchorElement>, href: string) {
-  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
-    return;
-  }
-  event.preventDefault();
-  navigate(href);
 }
 
 export function Header({ path }: { path: string }) {
@@ -34,7 +26,7 @@ export function Header({ path }: { path: string }) {
             <a
               key={link.href}
               href={link.href}
-              onClick={(event) => onLinkClick(event, link.href)}
+              onClick={(event) => navigateOnClick(event, link.href)}
               aria-current={isActive ? "page" : undefined}
               className={`hover:text-ink focus-visible:ring-accent relative rounded-md px-2.5 py-2 text-sm transition-colors hover:bg-black/5 focus-visible:ring-2 focus-visible:outline-none sm:px-3 dark:hover:bg-white/10 ${
                 isActive ? "text-ink font-semibold" : "text-ink-muted font-medium"

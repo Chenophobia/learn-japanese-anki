@@ -70,11 +70,9 @@ function capState(
   return { unitId, newAvailable: Math.min(capLeft, remainingInUnit) };
 }
 
-export function queueCounts(
-  db: Db,
-  userId: number,
-  now: Date = new Date(),
-): { due: number; newAvailable: number } {
+export type QueueCounts = { due: number; newAvailable: number };
+
+export function queueCounts(db: Db, userId: number, now: Date = new Date()): QueueCounts {
   const [dueRow] = db
     .select({ n: sql<number>`count(*)` })
     .from(userCards)

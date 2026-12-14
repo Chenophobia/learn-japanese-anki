@@ -8,7 +8,7 @@ import type { ChapterKind } from "./seed/types.ts";
 export const MATURE_STABILITY_DAYS = 21;
 export const REVIEW_STATE = 2;
 
-type UnitProgress = {
+export type UnitProgress = {
   id: number;
   title: string;
   kind: UnitKind;
@@ -18,7 +18,7 @@ type UnitProgress = {
   status: "done" | "current" | "locked";
 };
 
-type ChapterProgress = {
+export type ChapterProgress = {
   id: number;
   title: string;
 

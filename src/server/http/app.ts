@@ -14,6 +14,8 @@ import {
 } from "../auth/session.ts";
 import { getUserByUsername } from "../auth/users.ts";
 import type { Db } from "../db/connect.ts";
+import { chapterProgress } from "../progress.ts";
+import { queueCounts } from "../queue.ts";
 import {
   clearedSessionCookieHeader,
   parseCookies,
@@ -120,6 +122,19 @@ async function handleTheme(req: IncomingMessage, res: ServerResponse) {
   sendJson(res, 200, { theme }, { "set-cookie": themeCookieHeader(theme) });
 }
 
+async function handleMap(config: AppConfig, req: IncomingMessage, res: ServerResponse) {
+  const { user, staleCookie } = await currentUser(config.db, req);
+  if (!user) {
+    const headers = staleCookie ? { "set-cookie": clearedSessionCookieHeader(SESSION_COOKIE) } : {};
+    sendJson(res, 401, { error: "Unauthorized" }, headers);
+    return;
+  }
+  sendJson(res, 200, {
+    chapters: chapterProgress(config.db, user.id),
+    counts: queueCounts(config.db, user.id),
+  });
+}
+
 async function handleLogout(config: AppConfig, req: IncomingMessage, res: ServerResponse) {
   if (rejectCrossOrigin(req, res)) return;
   const sessionId = parseCookies(req.headers.cookie).get(SESSION_COOKIE);
@@ -148,19 +163,32 @@ async function sendIndex(
   res.end(html);
 }
 
-export async function handle(config: AppConfig, req: IncomingMessage, res: ServerResponse) {
-  const url = new URL(req.url ?? "/", "http://localhost");
-
-  if (req.method === "POST" && url.pathname === "/api/login") {
+async function handlePost(config: AppConfig, req: IncomingMessage, res: ServerResponse, url: URL) {
+  if (url.pathname === "/api/login") {
     await handleLogin(config, req, res, url);
     return;
   }
-  if (req.method === "POST" && url.pathname === "/api/theme") {
+  if (url.pathname === "/api/theme") {
     await handleTheme(req, res);
     return;
   }
-  if (req.method === "POST" && url.pathname === "/logout") {
+  if (url.pathname === "/logout") {
     await handleLogout(config, req, res);
+    return;
+  }
+  res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
+  res.end("Not found");
+}
+
+export async function handle(config: AppConfig, req: IncomingMessage, res: ServerResponse) {
+  const url = new URL(req.url ?? "/", "http://localhost");
+
+  if (req.method === "POST") {
+    await handlePost(config, req, res, url);
+    return;
+  }
+  if (req.method === "GET" && url.pathname === "/api/map") {
+    await handleMap(config, req, res);
     return;
   }
   if (req.method !== "GET" && req.method !== "HEAD") {
