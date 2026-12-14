@@ -77,11 +77,9 @@ function reviewLogCount(dataDir, username) {
 }
 
 async function assertInitialCard(cdp, log, shot) {
-  await waitFor(
-    () => cdp.evalExpr(`document.querySelector(".text-8xl")?.textContent.trim() === "あ"`),
-    {
-      label: "first hiragana card (あ) shown face up",
-    },
+  const front = await waitFor(
+    () => cdp.evalExpr(`document.querySelector(".text-8xl")?.textContent.trim() || null`),
+    { label: "a hiragana card shown face up" },
   );
   const unitTitle = await cdp.evalExpr(
     `document.querySelector("main p span.truncate")?.textContent.trim()`,
@@ -96,7 +94,7 @@ async function assertInitialCard(cdp, log, shot) {
     throw new Error("front face should not be aria-hidden before reveal");
   }
   await log(
-    `step 1: unit "${unitTitle}" shows a New pill and the first card face up (あ), counts ${JSON.stringify(counts)}`,
+    `step 1: unit "${unitTitle}" shows a New pill and the first card face up (${front}), counts ${JSON.stringify(counts)}`,
   );
   await shot("01-card-front");
   return counts;

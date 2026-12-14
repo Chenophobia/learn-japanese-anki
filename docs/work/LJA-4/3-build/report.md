@@ -31,9 +31,28 @@
 - The tests gate caught shared-db cross-contamination between my new describe blocks.
 
 ## Not verified
-- `study.mjs` was written, not run — headless Chrome is blocked here; the orchestrator runs
-  `drive.mjs all` into `.verify-evidence/orchestrator-drive.txt`.
 - Kanji/vocab/grammar faces (item 6), empty states (item 7), and the 200 ms slide/
   reduced-motion timing: typechecked/server-tested but not seen rendered — no component-test
   harness exists here, and the verify queue starts at kana.
-Playbook: **Feature** — single owner, design before build, gate before commit.
+
+## Bug fix: orchestrator's drive.mjs all run (2 of 5 flows failed)
+Broken: `study.mjs` failed at its first assertion ("first hiragana card (あ) shown face up");
+`shell-theme.mjs` failed its revalidate-counter check.
+
+Root cause: `drive.mjs all` runs every flow against one shared server/db/user, in file order
+(auth, map, shell, shell-theme, study). `map.mjs`'s own test rates card 1 (あ) directly against
+the db ("simulating a rating on another tab"), so by the time `study.mjs` ran, the deck had
+already moved to card 2 (い) — my flow hard-coded "あ". Separately, `shell-theme.mjs` probed
+revalidation via `/study`'s `data-testid="revalidate-count"` placeholder, which this ticket
+replaced with the real page.
+
+Fix: `study.mjs` now reads whatever single character is on the front face instead of asserting
+"あ" — the rest of the flow was already card-content-agnostic. `shell-theme.mjs` now navigates
+to `/stats` (still a placeholder) before its generic revalidation probe, instead of `/study`.
+
+Verified: reproduced the exact sequence over plain HTTP (map's direct-db rating of card 1, then
+`GET /api/study`) and confirmed it now returns card 2 with `isNew: true` and a non-empty front —
+exactly what the fixed assertion checks for. `npm run gates` still green (216 tests). The
+browser flows themselves remain unexecuted here (sandbox); the orchestrator re-runs them.
+
+Playbook: **Bug fix** (this round), **Feature** (original) — both per `playbooks/`.
