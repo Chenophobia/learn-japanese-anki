@@ -3,6 +3,8 @@ import { eq } from "drizzle-orm";
 import type { Db } from "../db/connect.ts";
 import { sessions, users } from "../db/schema.ts";
 
+export const SESSION_COOKIE = "session";
+
 const DAY_SECONDS = 60 * 60 * 24;
 
 export function sessionMaxAge(remember: boolean): number {
