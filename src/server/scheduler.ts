@@ -72,7 +72,9 @@ const LABELS = {
 } as const;
 const GRADES: Grade[] = [Rating.Again, Rating.Hard, Rating.Good, Rating.Easy];
 
-export function previewRatings(row: UserCardRow, now: Date) {
+export type RatingPreview = { rating: 1 | 2 | 3 | 4; label: string; interval: string };
+
+export function previewRatings(row: UserCardRow, now: Date): RatingPreview[] {
   const outcomes = scheduler.repeat(toCard(row), now);
   return GRADES.map((grade) => ({
     rating: grade as 1 | 2 | 3 | 4,
