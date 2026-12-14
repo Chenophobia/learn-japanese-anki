@@ -293,6 +293,49 @@ describe("GET /api/map", () => {
   });
 });
 
+describe("GET /api/stats", () => {
+  let statsBase = "";
+  let statsServer: Server;
+  let statsDb: Db;
+
+  beforeEach(async () => {
+    ({ base: statsBase, server: statsServer, db: statsDb } = await serve(clientFixture()));
+  });
+
+  afterEach(() => {
+    statsServer.close();
+  });
+
+  it("refuses an anonymous visitor", async () => {
+    const res = await fetch(`${statsBase}/api/stats`);
+    assert.strictEqual(res.status, 401);
+    assert.deepStrictEqual(await res.json(), { error: "Unauthorized" });
+  });
+
+  it("reports stats and chapter progress for the signed-in user, never cached", async () => {
+    const user = await seedUserIn(statsDb, "stats-ok", "pw-123456");
+    const session = await createSession(statsDb, user.id, false);
+    const ch = first(
+      statsDb.insert(chapters).values({ order: 1, title: "Ch1", kind: "kana" }).returning().all(),
+    );
+    const unit = makeKanaUnit(statsDb, ch.id, 1, "U1", 5);
+    const card = makeKanaCard(statsDb, unit.id, 1, "あ");
+    recordReview(statsDb, user.id, card.id, Rating.Good);
+
+    const res = await fetch(`${statsBase}/api/stats`, {
+      headers: { cookie: sessionCookie(session.id) },
+    });
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(res.headers.get("cache-control"), "no-store");
+    const body = await res.json();
+    assert.strictEqual(body.stats.learned, 1);
+    assert.strictEqual(body.stats.streak, 1);
+    assert.strictEqual(body.chapters.length, 1);
+    assert.strictEqual(body.chapters[0].title, "Ch1");
+    assert.strictEqual(body.chapters[0].units[0].introduced, 1);
+  });
+});
+
 function makeKanaUnit(
   testDb: Db,
   chapterId: number,

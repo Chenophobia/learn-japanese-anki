@@ -18,6 +18,7 @@ import type { Db } from "../db/connect.ts";
 import { chapterProgress } from "../progress.ts";
 import { currentUnitId, nextDueTime, nextQueueItem, queueCounts, recordReview } from "../queue.ts";
 import { previewRatings } from "../scheduler.ts";
+import { userStats } from "../stats.ts";
 import { utcDayStart } from "../utc-day.ts";
 import {
   clearedSessionCookieHeader,
@@ -143,6 +144,15 @@ async function handleMap(config: AppConfig, req: IncomingMessage, res: ServerRes
   sendJson(res, 200, {
     chapters: chapterProgress(config.db, user.id),
     counts: queueCounts(config.db, user.id),
+  });
+}
+
+async function handleStats(config: AppConfig, req: IncomingMessage, res: ServerResponse) {
+  const user = await requireUser(config, req, res);
+  if (!user) return;
+  sendJson(res, 200, {
+    stats: userStats(config.db, user.id),
+    chapters: chapterProgress(config.db, user.id),
   });
 }
 
@@ -278,6 +288,10 @@ export async function handle(config: AppConfig, req: IncomingMessage, res: Serve
   }
   if (req.method === "GET" && url.pathname === "/api/study") {
     await handleStudy(config, req, res);
+    return;
+  }
+  if (req.method === "GET" && url.pathname === "/api/stats") {
+    await handleStats(config, req, res);
     return;
   }
   if (req.method !== "GET" && req.method !== "HEAD") {

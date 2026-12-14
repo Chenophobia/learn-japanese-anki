@@ -5,7 +5,7 @@ import { reviewLogs, userCards } from "./db/schema.ts";
 import { MATURE_STABILITY_DAYS, REVIEW_STATE } from "./progress.ts";
 import { utcDayStart } from "./utc-day.ts";
 
-type Stats = {
+export type Stats = {
   learned: number;
   mature: number;
   young: number;
