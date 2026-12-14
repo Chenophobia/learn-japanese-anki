@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
+import { hashPassword } from "../../../src/server/auth/password.ts";
 import { connect } from "../../../src/server/db/connect.ts";
 import { users } from "../../../src/server/db/schema.ts";
 import { nextQueueItem, recordReview } from "../../../src/server/queue.ts";
@@ -10,6 +11,20 @@ import { waitFor } from "../lib/cdp.mjs";
 
 const EXPECTED_CHAPTERS = 11;
 const HEATMAP_WEEKS = 53;
+const STATS_USER = { username: "verify-stats-user", password: "verify-stats-pass-123" };
+
+async function ensureStatsUser(dataDir) {
+  const db = connect(join(dataDir, "app.db"));
+  const [existing] = db.select().from(users).where(eq(users.username, STATS_USER.username)).all();
+  if (existing) return;
+  db.insert(users)
+    .values({
+      username: STATS_USER.username,
+      passwordHash: await hashPassword(STATS_USER.password),
+      createdAt: new Date().toISOString(),
+    })
+    .run();
+}
 
 function setReactValue(selector, value) {
   return `(() => {
@@ -274,10 +289,11 @@ async function assertByChapter(cdp, log, shot) {
   await shot("05-by-chapter");
 }
 
-export async function run({ cdp, log, shot, baseUrl, user, dataDir }) {
-  await signInAndGoToStats(cdp, baseUrl, user);
+export async function run({ cdp, log, shot, baseUrl, dataDir }) {
+  await ensureStatsUser(dataDir);
+  await signInAndGoToStats(cdp, baseUrl, STATS_USER);
   await assertFreshState(cdp, log, shot);
-  await assertAfterOneRating(cdp, log, shot, dataDir, user.username);
+  await assertAfterOneRating(cdp, log, shot, dataDir, STATS_USER.username);
   await assertHeatmapDesktop(cdp, log, shot);
   await assertHeatmapNarrow(cdp, log, shot);
   await assertByChapter(cdp, log, shot);

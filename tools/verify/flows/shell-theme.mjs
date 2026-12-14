@@ -107,11 +107,6 @@ export async function run({ cdp, log, shot, baseUrl, user }) {
   await shot("02-light");
   await log("step 2: toggling back returned to light");
 
-  await cdp.navigate(`${baseUrl}/stats`);
-  await waitFor(async () => ((await pathOf(cdp)) === "/stats" ? true : null), {
-    label: "navigated to /stats for the generic revalidation probe",
-  });
-
   const before = await countNow(cdp);
   await cdp.evalExpr(
     `Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true }); document.dispatchEvent(new Event("visibilitychange"));`,

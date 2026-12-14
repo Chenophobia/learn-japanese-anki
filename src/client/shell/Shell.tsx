@@ -1,11 +1,14 @@
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { shouldRevalidate } from "../../shared/revalidate.ts";
 import { Header } from "./Header.tsx";
 import { emitRevalidate } from "./revalidate-bus.ts";
 import { revalidationFlags } from "./revalidation-flags.ts";
+import { useRevalidate } from "./useRevalidate.ts";
 
 export function Shell({ path, children }: { path: string; children: ReactNode }) {
   const wasHidden = useRef(false);
+  const [revalidateCount, setRevalidateCount] = useState(0);
+  useRevalidate(useCallback(() => setRevalidateCount((count) => count + 1), []));
 
   useEffect(() => {
     function revalidate(restoredFromBfcache: boolean) {
@@ -47,6 +50,9 @@ export function Shell({ path, children }: { path: string; children: ReactNode })
     <>
       <Header path={path} />
       <main className="mx-auto w-full max-w-3xl p-4 sm:p-6">{children}</main>
+      <span data-testid="revalidate-count" className="sr-only">
+        {revalidateCount}
+      </span>
     </>
   );
 }
