@@ -4,6 +4,7 @@ import {
   clearedSessionCookieHeader,
   parseCookies,
   sessionCookieHeader,
+  themeCookieHeader,
   themeOf,
 } from "../../../src/server/http/cookies.ts";
 
@@ -59,6 +60,25 @@ describe("sessionCookieHeader", () => {
   it("encodes the value", () => {
     const header = withNodeEnv("test", () => sessionCookieHeader("session", "a b", 1));
     assert.match(header, /^session=a%20b;/);
+  });
+});
+
+describe("themeCookieHeader", () => {
+  it("is a readable, year-long, SameSite=Lax cookie with no HttpOnly", () => {
+    const header = withNodeEnv("test", () => themeCookieHeader("dark"));
+    assert.strictEqual(header, "theme=dark; Path=/; SameSite=Lax; Max-Age=31536000");
+    assert.doesNotMatch(header, /HttpOnly/);
+  });
+
+  it("adds Secure only in production", () => {
+    assert.doesNotMatch(
+      withNodeEnv("test", () => themeCookieHeader("light")),
+      /; Secure$/,
+    );
+    assert.match(
+      withNodeEnv("production", () => themeCookieHeader("light")),
+      /; Secure$/,
+    );
   });
 });
 

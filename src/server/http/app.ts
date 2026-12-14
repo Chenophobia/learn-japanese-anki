@@ -18,6 +18,7 @@ import {
   clearedSessionCookieHeader,
   parseCookies,
   sessionCookieHeader,
+  themeCookieHeader,
   themeOf,
 } from "./cookies.ts";
 import { renderIndex } from "./page.ts";
@@ -103,6 +104,22 @@ async function handleLogin(config: AppConfig, req: IncomingMessage, res: ServerR
   );
 }
 
+async function handleTheme(req: IncomingMessage, res: ServerResponse) {
+  if (rejectCrossOrigin(req, res)) return;
+  let body: unknown;
+  try {
+    body = await readJsonBody(req);
+  } catch {
+    sendJson(res, 400, { error: "Malformed request." });
+    return;
+  }
+  const theme =
+    typeof body === "object" && body !== null && (body as Record<string, unknown>).theme === "dark"
+      ? "dark"
+      : "light";
+  sendJson(res, 200, { theme }, { "set-cookie": themeCookieHeader(theme) });
+}
+
 async function handleLogout(config: AppConfig, req: IncomingMessage, res: ServerResponse) {
   if (rejectCrossOrigin(req, res)) return;
   const sessionId = parseCookies(req.headers.cookie).get(SESSION_COOKIE);
@@ -136,6 +153,10 @@ export async function handle(config: AppConfig, req: IncomingMessage, res: Serve
 
   if (req.method === "POST" && url.pathname === "/api/login") {
     await handleLogin(config, req, res, url);
+    return;
+  }
+  if (req.method === "POST" && url.pathname === "/api/theme") {
+    await handleTheme(req, res);
     return;
   }
   if (req.method === "POST" && url.pathname === "/logout") {

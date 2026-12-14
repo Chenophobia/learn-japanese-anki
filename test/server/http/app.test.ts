@@ -207,6 +207,42 @@ describe("POST /api/login", () => {
   });
 });
 
+describe("POST /api/theme", () => {
+  async function setTheme(body: unknown, origin = base) {
+    return fetch(`${base}/api/theme`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin },
+      body: JSON.stringify(body),
+    });
+  }
+
+  it("stores the dark theme in a readable, year-long, SameSite=Lax cookie", async () => {
+    const res = await setTheme({ theme: "dark" });
+    assert.strictEqual(res.status, 200);
+    assert.deepStrictEqual(await res.json(), { theme: "dark" });
+    const setCookie = String(res.headers.get("set-cookie"));
+    assert.match(setCookie, /^theme=dark;/);
+    assert.match(setCookie, /SameSite=Lax/);
+    assert.match(setCookie, /Max-Age=31536000\b/);
+    assert.doesNotMatch(setCookie, /HttpOnly/);
+  });
+
+  it("coerces a missing or unknown theme to light", async () => {
+    assert.deepStrictEqual(await (await setTheme({})).json(), { theme: "light" });
+    assert.deepStrictEqual(await (await setTheme({ theme: "chartreuse" })).json(), {
+      theme: "light",
+    });
+    const res = await setTheme({ theme: "light" });
+    assert.match(String(res.headers.get("set-cookie")), /^theme=light;/);
+  });
+
+  it("refuses a request from another origin", async () => {
+    const res = await setTheme({ theme: "dark" }, "https://evil.example");
+    assert.strictEqual(res.status, 403);
+    assert.strictEqual(res.headers.get("set-cookie"), null);
+  });
+});
+
 describe("POST /logout", () => {
   it("invalidates the session, clears the cookie, and reports /login", async () => {
     const user = await seedUser("logout-ok", "pw-123456");
