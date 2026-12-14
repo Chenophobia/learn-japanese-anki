@@ -1,8 +1,8 @@
-import type { Config } from 'drizzle-kit';
+import type { Config } from "drizzle-kit";
 
 export default {
-  schema: './src/lib/server/db/schema.ts',
-  out: './drizzle',
-  dialect: 'sqlite',
-  dbCredentials: { url: './data/app.db' }
+  schema: "./src/server/db/schema.ts",
+  out: "./drizzle",
+  dialect: "sqlite",
+  dbCredentials: { url: "./data/app.db" },
 } satisfies Config;

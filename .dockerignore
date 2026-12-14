@@ -1,5 +1,4 @@
 node_modules
-.svelte-kit
 build
 data
 .git
@@ -9,3 +8,6 @@ docs
 .github
 .claude
 deploy
+.verify-evidence
+tickets
+tools
