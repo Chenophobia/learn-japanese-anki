@@ -55,4 +55,25 @@ Verified: reproduced the exact sequence over plain HTTP (map's direct-db rating 
 exactly what the fixed assertion checks for. `npm run gates` still green (216 tests). The
 browser flows themselves remain unexecuted here (sandbox); the orchestrator re-runs them.
 
-Playbook: **Bug fix** (this round), **Feature** (original) — both per `playbooks/`.
+## Bug fix round 2: the stale-rating 409 banner (1 of 5 flows failed)
+Broken: `study.mjs` got past the first four steps but failed waiting for the 409 error banner
+("That card already moved on") after a rating submitted for a card another tab had already
+moved on from.
+
+Root cause: `Study.tsx`'s cardId-reset effect cleared `error` on every card change, including
+the one caused by the 409 handler's own `load()` call. Since that fetch can resolve in a few
+ms against a local server, the banner could be set and wiped again before anything — including
+the orchestrator's poll — ever observed it. The SvelteKit original keeps `form.error` and
+`data` as separate props precisely so the error survives a `load`/`invalidateAll`; collapsing
+both into one component's state lost that separation.
+
+Fix: stopped clearing `error` on cardId change; it's now cleared only at the start of the next
+`rate()` attempt (mirroring `form` resetting only on the next form submission). The banner now
+persists until the user rates again, matching the Svelte reference exactly, not a timing hack.
+
+Verified: `npm run gates` still green (216 tests; this is a client-only path with no server
+test coverage, so the gates couldn't have caught it — only the browser flow can). Read through
+every effect touching `error`/`cardId`/`revealed` to confirm no other path still assumes the
+old clear-on-reload behavior. Browser flows unexecuted here (sandbox); orchestrator re-runs.
+
+Playbook: **Bug fix** (both rounds), **Feature** (original) — all per `playbooks/`.

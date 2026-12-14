@@ -217,7 +217,6 @@ export function Study() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: must re-run only when the card identity changes, not on every data refresh of the same card
   useEffect(() => {
     setRevealed(false);
-    setError(null);
   }, [cardId]);
 
   useEffect(() => {
@@ -255,6 +254,7 @@ export function Study() {
       if (submittingRef.current) return;
       submittingRef.current = true;
       setSubmitting(true);
+      setError(null);
       revalidationFlags.ratingInFlight = true;
       try {
         const res = await fetch("/api/study/rate", {
