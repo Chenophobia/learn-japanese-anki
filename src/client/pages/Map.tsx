@@ -1,10 +1,11 @@
-import { Fragment, useCallback, useEffect, useState } from "react";
+import { Fragment } from "react";
 import type { ChapterProgress, UnitProgress } from "../../server/progress.ts";
 import type { QueueCounts } from "../../server/queue.ts";
+import { DisclosureChevron } from "../components/DisclosureChevron.tsx";
 import { ProgressBar } from "../components/ProgressBar.tsx";
 import { RollingNumber } from "../components/RollingNumber.tsx";
 import { navigateOnClick } from "../shell/router.ts";
-import { useRevalidate } from "../shell/useRevalidate.ts";
+import { useAuthedJson } from "../shell/useAuthedJson.ts";
 
 type MapData = { chapters: ChapterProgress[]; counts: QueueCounts };
 
@@ -92,20 +93,7 @@ function UnitRow({
 }
 
 export function CourseMap() {
-  const [data, setData] = useState<MapData | null>(null);
-
-  const load = useCallback(() => {
-    void fetch("/api/map").then((res) => {
-      if (res.status === 401) {
-        window.location.href = "/login";
-        return;
-      }
-      void res.json().then((body: MapData) => setData(body));
-    });
-  }, []);
-
-  useEffect(load, [load]);
-  useRevalidate(load);
+  const data = useAuthedJson<MapData>("/api/map");
 
   if (!data) return <p className="text-ink-muted text-sm">Loading…</p>;
 
@@ -180,18 +168,7 @@ export function CourseMap() {
                       <ProgressBar value={chapter.introduced} total={chapter.total} />
                     </div>
                   </div>
-                  <svg
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                    className="text-ink-muted h-4 w-4 shrink-0 transition-transform duration-200 group-open:rotate-180"
-                  >
-                    <path d="m6 9 6 6 6-6" />
-                  </svg>
+                  <DisclosureChevron />
                 </summary>
 
                 <ul className="border-hairline border-t">

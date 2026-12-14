@@ -4,8 +4,10 @@ import { at } from "../../src/server/db/rows.ts";
 import {
   HEATMAP_WEEKS,
   HEATMAP_WINDOW_DAYS,
+  heatmapCells,
   heatmapRange,
   MIN_LABEL_COLUMNS,
+  monthByColumn,
   monthLabelColumns,
 } from "../../src/shared/heatmap.ts";
 
@@ -104,5 +106,57 @@ describe("heatmapRange", () => {
     const early = heatmapRange(new Date(Date.UTC(2026, 6, 30, 0, 30)));
     assert.strictEqual(late.end, early.end);
     assert.strictEqual(late.start, early.start);
+  });
+});
+
+describe("heatmapCells", () => {
+  const NOW = new Date(Date.UTC(2026, 6, 29, 13, 30));
+
+  it("produces one cell per day of the window, in 53 columns of 7 rows", () => {
+    const cells = heatmapCells([], NOW);
+    assert.strictEqual(cells.length, HEATMAP_WINDOW_DAYS);
+    assert.strictEqual(Math.max(...cells.map((c) => c.column)), HEATMAP_WEEKS - 1);
+    assert.ok(cells.every((c) => c.row >= 0 && c.row <= 6));
+  });
+
+  it("matches the window's start and end dates", () => {
+    const { start, end } = heatmapRange(NOW);
+    const cells = heatmapCells([], NOW);
+    assert.strictEqual(at(cells, 0).date, start);
+    assert.strictEqual(at(cells, cells.length - 1).date, end);
+  });
+
+  it("marks exactly one cell as today, on the last column", () => {
+    const cells = heatmapCells([], NOW);
+    const todayCells = cells.filter((c) => c.isToday);
+    assert.strictEqual(todayCells.length, 1);
+    assert.strictEqual(at(todayCells, 0).column, HEATMAP_WEEKS - 1);
+  });
+
+  it("gives zero-review days level 0 and shades the rest by quarters of the busiest day", () => {
+    const { start } = heatmapRange(NOW);
+    const reviewsByDay = [
+      { date: start, count: 1 },
+      { date: NOW.toISOString().slice(0, 10), count: 8 },
+    ];
+    const cells = heatmapCells(reviewsByDay, NOW);
+    const byDate = new Map(cells.map((c) => [c.date, c]));
+    assert.strictEqual(byDate.get(start)?.level, 1);
+    assert.strictEqual(byDate.get(NOW.toISOString().slice(0, 10))?.level, 4);
+    assert.ok(cells.some((c) => c.count === 0 && c.level === 0));
+  });
+
+  it("never shades an empty window", () => {
+    const cells = heatmapCells([], NOW);
+    assert.ok(cells.every((c) => c.level === 0));
+  });
+});
+
+describe("monthByColumn", () => {
+  it("has one month per column, matching the heatmap grid's own month-labelling basis", () => {
+    const NOW = new Date(Date.UTC(2026, 6, 29));
+    const months = monthByColumn(NOW);
+    assert.strictEqual(months.length, HEATMAP_WEEKS);
+    assert.deepStrictEqual(months, monthsForGrid(heatmapRange(NOW).endDate));
   });
 });
