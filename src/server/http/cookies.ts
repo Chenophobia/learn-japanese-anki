@@ -17,8 +17,17 @@ export function parseCookies(header: string | undefined): Map<string, string> {
 
 export type Theme = "light" | "dark";
 
+const THEME_COOKIE = "theme";
+
+const THEME_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
+
 export function themeOf(cookies: Map<string, string>): Theme {
-  return cookies.get("theme") === "dark" ? "dark" : "light";
+  return cookies.get(THEME_COOKIE) === "dark" ? "dark" : "light";
+}
+
+export function themeCookieHeader(theme: Theme): string {
+  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  return `${THEME_COOKIE}=${theme}; Path=/; SameSite=Lax; Max-Age=${THEME_COOKIE_MAX_AGE}${secure}`;
 }
 
 export function sessionCookieHeader(name: string, value: string, maxAge: number): string {
