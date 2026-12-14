@@ -45,7 +45,7 @@ async function assertHeaderAndCounts(cdp, log, shot) {
   });
   const counts = await waitFor(() => readCounts(cdp), { label: "counts rendered" });
   const studyLink = await cdp.evalExpr(
-    `document.querySelector('a[href="/study"]')?.textContent.trim()`,
+    `document.querySelector('main a[href="/study"]')?.textContent.trim()`,
   );
   if (studyLink !== "Start studying") throw new Error(`no Start studying link: ${studyLink}`);
   await log(
