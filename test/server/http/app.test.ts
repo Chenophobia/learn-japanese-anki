@@ -6,7 +6,7 @@ import { hashPassword } from "../../../src/server/auth/password.ts";
 import { createSession, SESSION_COOKIE, sessionMaxAge } from "../../../src/server/auth/session.ts";
 import type { Db } from "../../../src/server/db/connect.ts";
 import { first } from "../../../src/server/db/rows.ts";
-import { sessions, users } from "../../../src/server/db/schema.ts";
+import { cards, chapters, sessions, units, users } from "../../../src/server/db/schema.ts";
 import { clientFixture, serve } from "./serve.ts";
 
 let base = "";
@@ -240,6 +240,46 @@ describe("POST /api/theme", () => {
     const res = await setTheme({ theme: "dark" }, "https://evil.example");
     assert.strictEqual(res.status, 403);
     assert.strictEqual(res.headers.get("set-cookie"), null);
+  });
+});
+
+describe("GET /api/map", () => {
+  it("refuses an anonymous visitor", async () => {
+    const res = await fetch(`${base}/api/map`);
+    assert.strictEqual(res.status, 401);
+    assert.deepStrictEqual(await res.json(), { error: "Unauthorized" });
+  });
+
+  it("reports chapter progress and queue counts for the signed-in user, never cached", async () => {
+    const user = await seedUser("map-ok", "pw-123456");
+    const session = await createSession(db, user.id, false);
+    const ch = first(
+      db.insert(chapters).values({ order: 1, title: "Ch1", kind: "kana" }).returning().all(),
+    );
+    const unit = first(
+      db
+        .insert(units)
+        .values({ chapterId: ch.id, order: 1, title: "U1", kind: "kana", dailyCap: 5 })
+        .returning()
+        .all(),
+    );
+    db.insert(cards)
+      .values({
+        unitId: unit.id,
+        order: 1,
+        frontJson: '{"char":"あ"}',
+        backJson: '{"romaji":"a","mnemonic":"m"}',
+      })
+      .run();
+
+    const res = await fetch(`${base}/api/map`, { headers: { cookie: sessionCookie(session.id) } });
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(res.headers.get("cache-control"), "no-store");
+    const body = await res.json();
+    assert.strictEqual(body.chapters.length, 1);
+    assert.strictEqual(body.chapters[0].title, "Ch1");
+    assert.strictEqual(body.chapters[0].units[0].status, "current");
+    assert.deepStrictEqual(body.counts, { due: 0, newAvailable: 1 });
   });
 });
 
