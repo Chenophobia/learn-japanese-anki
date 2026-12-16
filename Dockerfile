@@ -25,15 +25,14 @@ FROM node:22-slim AS run
 WORKDIR /app
 ENV NODE_ENV=production PORT=3001 HOST=0.0.0.0 DATA_DIR=/app/data
 COPY --from=build /app/node_modules ./node_modules
-COPY --from=build /app/build ./build
+COPY --from=build /app/build/client ./build/client
 COPY --from=build /app/drizzle ./drizzle
 COPY --from=build /app/package.json ./package.json
-# Not part of the built app itself, but needed at runtime for `npm run
-# create-user` (see scripts/create-user.ts and README's "Creating users"):
-# it runs straight off this TypeScript source via `tsx` (a production
-# dependency, so it survives npm prune above), reusing the app's own
-# db/auth modules rather than a duplicated copy of their logic.
+# The server, and the operator scripts (create-user, set-password, reseed),
+# run straight off the TypeScript source with Node's type stripping, so the
+# source they import ships in the image.
+COPY --from=build /app/src/server ./src/server
+COPY --from=build /app/src/shared ./src/shared
 COPY --from=build /app/scripts ./scripts
-COPY --from=build /app/src/lib/server ./src/lib/server
 EXPOSE 3001
-CMD ["node", "build/index.js"]
+CMD ["node", "--experimental-strip-types", "src/server/main.ts"]

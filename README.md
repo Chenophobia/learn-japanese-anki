@@ -8,39 +8,37 @@ the operator creates every account (see "Creating users" below).
 
 ## Stack
 
-- [SvelteKit 2](https://svelte.dev/docs/kit) + [Svelte 5](https://svelte.dev/docs/svelte), TypeScript
-- [Tailwind CSS 4](https://tailwindcss.com/)
+- [React 19](https://react.dev/) and [Tailwind CSS 4](https://tailwindcss.com/), built by [Vite](https://vite.dev/)
+- A plain `node:http` server in TypeScript, run directly with Node 22's type stripping
 - SQLite via [better-sqlite3](https://github.com/WiseLibs/better-sqlite3) + [Drizzle ORM](https://orm.drizzle.team/)
 - [ts-fsrs](https://github.com/open-spaced-repetition/ts-fsrs) for scheduling
 - [@node-rs/argon2](https://github.com/napi-rs/node-rs) for password hashing
 - Docker for deployment
 
+This branch is the React rebuild, built with [Achentic](https://github.com/Chenophobia/Achentic): tickets in `tickets/`, each one built and judged by agents, notes per ticket in `docs/work/`. What it must keep from the SvelteKit version is listed in [`docs/react-rebuild/feature-inventory.md`](docs/react-rebuild/feature-inventory.md).
+
 ## Development
 
 ```bash
 npm install
-npm run dev          # start the dev server
-npm test             # run the test suite (vitest)
-npm run lint         # prettier --check + eslint (what CI runs)
-npm run format       # rewrite files with prettier
-npm run check        # svelte-check (typechecking)
+npm run build        # build the client into ./build/client
+npm start            # serve it on http://localhost:3001 (DATA_DIR defaults to ./data)
+npm run gates        # every check CI runs: strict types, Biome, no comments, knip, jscpd, tests
+npm test             # just the tests (node --test)
+node tools/verify/drive.mjs all   # build, start, and drive the real app in headless Chrome
 npm run db:generate  # regenerate drizzle migrations after editing schema.ts
 ```
 
-`npm run build` produces a Node build in `./build` via `@sveltejs/adapter-node`.
-As a side effect of the build, the code in `src/lib/server/db/index.ts` opens
-(and seeds) `./data/app.db` locally — this is expected in dev and is not
-carried into the Docker image (see "Deployment" below).
+The server opens (and on first run seeds) `$DATA_DIR/app.db` when it starts.
 
 ## CI, code quality, and automated maintenance
 
-Every push and PR runs the `CI` workflow (`.github/workflows/ci.yml`):
-Prettier, ESLint, svelte-check, the vitest suite, and a production build;
-when all of that passes on `main`, the same run builds the `linux/arm64`
-Docker image and pushes it to
-`ghcr.io/chenophobia/learn-japanese-anki:latest`, which the deployment host
-polls (see "Continuous deployment" below). PRs build the image without
-pushing, so a broken Dockerfile fails the PR, not the deploy.
+Every push to `main` and every PR runs the `CI` workflow (`.github/workflows/ci.yml`):
+the gates (`npm run gates`), a production build, and the browser drive; when all
+of that passes on `main`, the same run builds the `linux/arm64` Docker image and
+pushes it to `ghcr.io/chenophobia/learn-japanese-anki:latest`, which the
+deployment host polls (see "Continuous deployment" below). PRs build the image
+without pushing, so a broken Dockerfile fails the PR, not the deploy.
 
 Around that core:
 
@@ -48,24 +46,17 @@ Around that core:
   every push/PR and weekly.
 - **Dependabot** (`.github/dependabot.yml`) opens weekly PRs for npm
   packages, GitHub Actions, and the Dockerfile base image, all on Monday
-  morning so a week's updates arrive together. Everything is grouped: npm
-  produces at most two PRs (one for minor/patch, one for majors) rather than
-  one per package, and Actions and Docker produce one each. Two bumps are
-  ignored because they can never be right — TypeScript majors (SvelteKit's
-  peer range stops at 6) and Node majors (only even-numbered lines become
-  LTS, and Dependabot offers the newest tag regardless).
+  morning so a week's updates arrive together, grouped. TypeScript majors and
+  Node majors are ignored.
 - **Auto-merge** (`.github/workflows/dependabot-auto-merge.yml`) flags
   Dependabot's minor/patch PRs to merge automatically **once CI passes**.
-  If CI fails, nothing merges and nothing deploys — the PR just stays open
-  for a human. Major version bumps always wait for manual review. This
-  relies on two repo settings: "Allow auto-merge" and a branch ruleset
-  making the CI checks required on `main`.
+  Major version bumps always wait for manual review. This relies on two repo
+  settings: "Allow auto-merge" and a branch ruleset making the CI checks
+  required on `main`.
 
-The lint gate is `npm run lint` — Prettier (`.prettierrc`) plus ESLint's
-recommended JS/TS/Svelte rule sets (`eslint.config.js`). Rules that don't
-fit this app (`no-navigation-without-resolve` — there is no `paths.base`)
-are switched off in the config with a comment saying why; one-off intentional
-violations carry inline `eslint-disable` comments with the rationale.
+The gates are the Achentic template's and must not be loosened to make a
+change pass: `scripts/gates.sh`, `scripts/no-comments.sh`, `biome.json`,
+`tsconfig.json`, `knip.json`.
 
 ## Environment variables
 
@@ -181,8 +172,8 @@ docker compose start
 ```
 
 `docker compose run --rm` starts a throwaway container sharing the same
-`./data` bind mount, runs `scripts/create-user.ts` in it via `tsx` — straight
-off the TypeScript source, no separate build step — and exits; the main app
+`./data` bind mount, runs `scripts/create-user.ts` in it with Node's type stripping —
+straight off the TypeScript source, no separate build step — and exits; the main app
 isn't running at that point, so there is never a second live connection to
 the database (see the WAL/virtiofs warning under "Backups" below for why
 that matters on this host). **The app is unreachable for the few seconds
@@ -398,16 +389,10 @@ it, but it is **not live yet**. Going live needs this checklist, in order:
 `X-Forwarded-Proto` is hardcoded to `https` above rather than passed through
 as `$scheme` because the tunnel-to-nginx hop is plain HTTP — `$scheme` there
 would report `http`, misreporting the browser's actual HTTPS connection to
-Cloudflare. This app doesn't currently read the header anyway —
-`@sveltejs/adapter-node` only consults a forwarded-protocol header when
-`PROTOCOL_HEADER` is set, and nothing here sets it, and SvelteKit's cookie
-handling already defaults `secure` to true for any non-`localhost` host
-regardless of perceived protocol. It's forwarded anyway as standard
-reverse-proxy practice and so that turning on
-`PROTOCOL_HEADER=x-forwarded-proto` later (if some code path ever needs the
-original protocol) is a no-op. If the deployment ever sits behind more than
-one proxy hop, also set `ORIGIN=https://<app-hostname>` in `.env` so
-SvelteKit's CSRF origin check passes.
+Cloudflare. The app only sets the session cookie's `Secure` flag from
+`NODE_ENV=production` (set in the Docker image), and its same-origin check on
+requests that change something compares the `Origin` header's host with the
+`Host` header nginx forwards, so neither depends on the scheme it sees.
 
 Secure cookies already work fine, and always would have: the browser's
 connection to Cloudflare is HTTPS, and the `Secure` cookie attribute is

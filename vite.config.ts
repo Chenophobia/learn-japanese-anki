@@ -1,11 +1,11 @@
-import { sveltekit } from '@sveltejs/kit/vite';
-import tailwindcss from '@tailwindcss/vite';
-import { defineConfig } from 'vitest/config';
+import tailwindcss from "@tailwindcss/vite";
+import react from "@vitejs/plugin-react";
+import { defineConfig } from "vite";
 
 export default defineConfig({
-  plugins: [tailwindcss(), sveltekit()],
-  test: {
-    include: ['src/**/*.test.ts'],
-    environment: 'node'
-  }
+  root: "src/client",
+  publicDir: "../../static",
+  plugins: [react(), tailwindcss()],
+  build: { outDir: "../../build/client", emptyOutDir: true },
+  server: { proxy: { "/api": "http://127.0.0.1:3001", "/logout": "http://127.0.0.1:3001" } },
 });

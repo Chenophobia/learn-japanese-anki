@@ -27,7 +27,7 @@ permissions:
 
 jobs:
   checks:
-    name: Lint, typecheck, test
+    name: Gates, build, browser drive
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -36,14 +36,21 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Prettier + ESLint
-        run: npm run lint
-      - name: svelte-check
-        run: npm run check
-      - name: Unit tests
-        run: npm test
+      - name: Gates (types, lint, no comments, dead code, duplication, tests)
+        run: npm run gates
       - name: Production build
         run: npm run build
+      - name: Browser drive
+        run: node tools/verify/drive.mjs all
+        env:
+          CHROME_BIN: /usr/bin/google-chrome
+      - name: Keep the drive's evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verify-evidence
+          path: .verify-evidence/
+          if-no-files-found: ignore
 
   docker:
     name: Docker image

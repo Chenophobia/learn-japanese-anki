@@ -1,33 +1,7 @@
-/**
- * Operator password-reset script.
- *
- * There is no self-service password reset in the app, so this is the only way
- * to change a password without deleting the account (which would also delete
- * that user's whole review history via the foreign keys).
- *
- * Usage (env vars, so the password never lands in shell history the way an
- * argv-based invocation would):
- *
- *   SET_PASSWORD_USERNAME=someone SET_PASSWORD_PASSWORD='a-strong-password' \
- *     npm run set-password
- *
- * Against the deployed container, stop the app first so exactly one process
- * ever touches app.db (see README.md "Creating users"):
- *
- *   docker compose stop
- *   docker compose run --rm \
- *     -e SET_PASSWORD_USERNAME=someone -e SET_PASSWORD_PASSWORD='a-strong-password' \
- *     app npm run set-password
- *   docker compose start
- *
- * The new password must satisfy the same rules the login flow assumes
- * (`validateCredentials`). An unknown username is refused with a non-zero exit
- * code rather than silently doing nothing.
- */
-import { validateCredentials } from '../src/lib/server/auth/credentials';
-import { hashPassword } from '../src/lib/server/auth/password';
-import { setPasswordHash } from '../src/lib/server/auth/users';
-import { db } from '../src/lib/server/db';
+import { validateCredentials } from "../src/server/auth/credentials.ts";
+import { hashPassword } from "../src/server/auth/password.ts";
+import { setPasswordHash } from "../src/server/auth/users.ts";
+import { db } from "../src/server/db/index.ts";
 
 function fail(message: string): never {
   console.error(message);
@@ -40,8 +14,8 @@ async function main() {
 
   if (!username || !password) {
     fail(
-      'Usage: SET_PASSWORD_USERNAME=<username> SET_PASSWORD_PASSWORD=<password> npm run set-password\n' +
-        '(Both must be set via environment variables, not argv, so the password does not land in shell history.)'
+      "Usage: SET_PASSWORD_USERNAME=<username> SET_PASSWORD_PASSWORD=<password> npm run set-password\n" +
+        "(Both must be set via environment variables, not argv, so the password does not land in shell history.)",
     );
   }
 

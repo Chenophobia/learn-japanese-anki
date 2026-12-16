@@ -29,22 +29,16 @@ updates:
     # Security updates are deliberately left ungrouped: they are rare and
     # urgent, and one broken fix should not block the others in a shared PR.
     ignore:
-      # @sveltejs/kit declares `peerOptional typescript "^5.3.3 || ^6.0.0"`,
-      # so TypeScript 7 fails `npm ci` with ERESOLVE before the tests even
-      # run. Drop this entry once Kit's peer range admits 7.
+      # TypeScript is pinned exactly: it is one of the gates the Achentic
+      # template enforces, so a major bump is a deliberate change, not a
+      # weekly update.
       - dependency-name: typescript
         update-types:
           - 'version-update:semver-major'
-      # The next two are transitive-only, and no direct bump reaches them —
-      # Dependabot re-attempts the security update on every run and fails,
-      # which is where the recurring red "Dependabot Updates" runs came from.
-      # Ignoring stops the retry; the alerts stay visible in the Security tab,
-      # so this hides no risk. Revisit when the parent packages move.
+      # Transitive-only, and no direct bump reaches it — Dependabot would
+      # re-attempt the security update on every run and fail. The alert stays
+      # visible in the Security tab, so this hides no risk.
       #
-      # cookie@0.6.0 is pinned by @sveltejs/kit and does reach the built
-      # server. The advisory needs untrusted input used as a cookie *name* or
-      # attribute; Kit only ever passes literals there.
-      - dependency-name: cookie
       # esbuild@0.18.20 comes via the abandoned @esbuild-kit/* packages under
       # drizzle-kit (a devDependency), so it never ships in the image — and
       # the advisory only concerns the dev server. drizzle-kit 0.31.10 is
