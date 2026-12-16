@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import type { IncomingMessage, ServerResponse } from "node:http";
+import type { IncomingMessage, RequestListener, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { parseCardFaces } from "../../shared/cards.ts";
 import { routeForSession } from "../auth/guard.ts";
@@ -27,6 +27,7 @@ import {
   themeCookieHeader,
   themeOf,
 } from "./cookies.ts";
+import type { ErrorReporter } from "./error-reporter.ts";
 import { renderIndex } from "./page.ts";
 import { readAsset } from "./static.ts";
 
@@ -321,4 +322,23 @@ export async function handle(config: AppConfig, req: IncomingMessage, res: Serve
     return;
   }
   await sendIndex(config, req, res, clearHeader);
+}
+
+function sendText(res: ServerResponse, status: number, text: string) {
+  if (!res.headersSent) res.writeHead(status, { "content-type": "text/plain; charset=utf-8" });
+  res.end(text);
+}
+
+export function requestListener(config: AppConfig, report: ErrorReporter): RequestListener {
+  return (req, res) => {
+    if (!URL.canParse(req.url ?? "/", "http://localhost")) {
+      sendText(res, 400, "Bad request");
+      return;
+    }
+    handle(config, req, res).catch((error: unknown) => {
+      console.error(error);
+      sendText(res, 500, "Internal error");
+      report(error, req.method ?? "", new URL(req.url ?? "/", "http://localhost").pathname);
+    });
+  };
 }
