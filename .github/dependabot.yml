@@ -1,37 +1,38 @@
 version: 2
-# Everything runs Monday 06:00 so a week's updates arrive together rather
-# than trickling in. Each ecosystem can still only open its own PRs —
-# Dependabot cannot group across ecosystems, and it cannot stack PRs (every
-# branch is cut from, and targeted at, the default branch) — so the floor is
-# one PR per ecosystem that has updates, and grouping is what keeps it there.
+# Kept deliberately quiet. Version updates run once a month, only for major
+# versions, and arrive as one PR per ecosystem (Dependabot cannot group
+# across ecosystems). Minor and patch releases are skipped entirely.
+#
+# Security updates are separate and unaffected by any of that: an `ignore`
+# rule with `update-types` only filters version updates, so a dependency with
+# a known vulnerability still gets a fix PR as soon as the advisory lands,
+# whatever the size of the bump. Those are grouped into one PR per ecosystem.
 updates:
   - package-ecosystem: npm
     directory: '/'
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
       time: '06:00'
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 1
     groups:
-      # Routine bumps: one PR, auto-merged once CI passes.
-      minor-and-patch:
-        applies-to: version-updates
-        update-types:
-          - minor
-          - patch
-      # Majors still need a human, but as a single PR instead of one per
-      # package. fetch-metadata reports a group's highest semver change, so
-      # this PR is never auto-merged.
+      # Every major bump in one PR. fetch-metadata reports a group's highest
+      # semver change, so this PR is never auto-merged.
       major:
         applies-to: version-updates
-        update-types:
-          - major
-    # Security updates are deliberately left ungrouped: they are rare and
-    # urgent, and one broken fix should not block the others in a shared PR.
+        patterns:
+          - '*'
+      security:
+        applies-to: security-updates
+        patterns:
+          - '*'
     ignore:
+      - dependency-name: '*'
+        update-types:
+          - 'version-update:semver-minor'
+          - 'version-update:semver-patch'
       # TypeScript is pinned exactly: it is one of the gates the Achentic
       # template enforces, so a major bump is a deliberate change, not a
-      # weekly update.
+      # routine update.
       - dependency-name: typescript
         update-types:
           - 'version-update:semver-major'
@@ -48,26 +49,45 @@ updates:
   - package-ecosystem: github-actions
     directory: '/'
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
       time: '06:00'
+    open-pull-requests-limit: 1
     groups:
       actions:
+        applies-to: version-updates
         patterns:
           - '*'
+      security:
+        applies-to: security-updates
+        patterns:
+          - '*'
+    ignore:
+      - dependency-name: '*'
+        update-types:
+          - 'version-update:semver-minor'
+          - 'version-update:semver-patch'
 
   # Watches the base images in the Dockerfile (node:22-slim).
   - package-ecosystem: docker
     directory: '/'
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
       time: '06:00'
+    open-pull-requests-limit: 1
     groups:
       docker:
+        applies-to: version-updates
+        patterns:
+          - '*'
+      security:
+        applies-to: security-updates
         patterns:
           - '*'
     ignore:
+      - dependency-name: '*'
+        update-types:
+          - 'version-update:semver-minor'
+          - 'version-update:semver-patch'
       # Dependabot offers the newest Node tag regardless of support status —
       # it proposed node:25, an odd-numbered line that never becomes LTS and
       # went end-of-life on 2026-03-31. Only even majors are worth taking, so
