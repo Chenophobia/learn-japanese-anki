@@ -23,10 +23,21 @@ const available = (await readdir(flowsDir))
   .filter((f) => f.endsWith(".mjs"))
   .map((f) => f.slice(0, -4))
   .sort();
+const LIVE_FLOWS = ["signed-out"];
+const liveUrl = process.env.VERIFY_BASE_URL?.replace(/\/+$/, "");
 const wanted = process.argv[2];
+const live = wanted === "live";
 
-if (!wanted || (wanted !== "all" && !available.includes(wanted))) {
-  console.error(`usage: node tools/verify/drive.mjs <${available.join("|")}|all>`);
+if (!wanted || (!["all", "live"].includes(wanted) && !available.includes(wanted))) {
+  console.error(`usage: node tools/verify/drive.mjs <${available.join("|")}|all|live>`);
+  process.exit(1);
+}
+if (live && !liveUrl) {
+  console.error("live needs VERIFY_BASE_URL, the address of the deployed app");
+  process.exit(1);
+}
+if (liveUrl && !live) {
+  console.error("VERIFY_BASE_URL is set: only `live` may run against a deployed app");
   process.exit(1);
 }
 
@@ -55,7 +66,8 @@ async function runFlow(name, context) {
     await log("PASS");
     return true;
   } catch (err) {
-    await log(`FAIL: ${err.stack ?? err.message}`);
+    await log(`FAILED: ${String(err.message).split("\n")[0]}`);
+    await log(err.stack ?? "no stack");
     await shot("failure").catch(() => {});
     return false;
   } finally {
@@ -64,39 +76,44 @@ async function runFlow(name, context) {
   }
 }
 
-const names = wanted === "all" ? available : [wanted];
-const dataDir = await makeDataDir();
-let server;
-let chrome;
-let failed = 0;
-try {
+async function startLocalApp() {
+  const dataDir = await makeDataDir();
   buildClient(repoRoot);
   createVerifyUser(repoRoot, dataDir);
   const port = await findFreePort();
-  server = await startServer(repoRoot, dataDir, port);
+  const server = await startServer(repoRoot, dataDir, port);
+  return { baseUrl: `http://127.0.0.1:${port}`, dataDir, server, user: VERIFY_USER };
+}
+
+const flowNames = live ? LIVE_FLOWS : wanted === "all" ? available : [wanted];
+let local;
+let chrome;
+let failed = 0;
+try {
+  if (!live) local = await startLocalApp();
   const cdpPort = await findFreePort();
   chrome = await startChrome(cdpPort);
   const context = {
-    baseUrl: `http://127.0.0.1:${port}`,
+    baseUrl: local?.baseUrl ?? liveUrl,
     cdpPort,
     repoRoot,
-    dataDir,
-    user: VERIFY_USER,
+    dataDir: local?.dataDir,
+    user: local?.user,
   };
-  for (const name of names) {
+  for (const name of flowNames) {
     if (!(await runFlow(name, context))) failed++;
   }
 } finally {
   await stopChrome(chrome);
-  await stopServer(server);
-  if (server && failed > 0)
-    await writeFile(join(evidenceDir, "server-output.log"), server.output());
-  await rm(dataDir, { recursive: true, force: true });
+  await stopServer(local?.server);
+  if (local && failed > 0)
+    await writeFile(join(evidenceDir, "server-output.log"), local.server.output());
+  if (local) await rm(local.dataDir, { recursive: true, force: true });
 }
 
 console.log(
   failed === 0
-    ? `drive: ${names.length} flow(s) passed`
-    : `drive: ${failed} of ${names.length} flow(s) failed`,
+    ? `drive: ${flowNames.length} flow(s) passed`
+    : `drive: ${failed} of ${flowNames.length} flow(s) failed`,
 );
 process.exit(failed === 0 ? 0 : 1);

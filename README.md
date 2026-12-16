@@ -26,6 +26,7 @@ npm start            # serve it on http://localhost:3001 (DATA_DIR defaults to .
 npm run gates        # every check CI runs: strict types, Biome, no comments, knip, jscpd, tests
 npm test             # just the tests (node --test)
 node tools/verify/drive.mjs all   # build, start, and drive the real app in headless Chrome
+VERIFY_BASE_URL=https://app.example.com node tools/verify/drive.mjs live   # read-only check of a deployed app
 npm run db:generate  # regenerate drizzle migrations after editing schema.ts
 ```
 
@@ -62,10 +63,11 @@ change pass: `scripts/gates.sh`, `scripts/no-comments.sh`, `biome.json`,
 
 Set these in a `.env` file (copy `.env.example` to start):
 
-| Variable         | Purpose                                                                                                                                                                                                                                                                               |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DATA_DIR`       | Directory holding `app.db`. In Docker this is `/app/data`, bind-mounted from `./data` on the host.                                                                                                                                                                                    |
-| `SESSION_SECRET` | Reserved, **not currently read** by the app. Session ids are 32-byte CSPRNG tokens looked up server-side and are not HMAC-signed, so there is nothing to sign with a secret. Left in `.env.example` as a placeholder in case a future change needs it; safe to leave as-is or delete. |
+| Variable         | Purpose                                                                                                                                                                                                                                                                                                                                                                                           |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATA_DIR`       | Directory holding `app.db`. In Docker this is `/app/data`, bind-mounted from `./data` on the host.                                                                                                                                                                                                                                                                                                |
+| `SESSION_SECRET` | Reserved, **not currently read** by the app. Session ids are 32-byte CSPRNG tokens looked up server-side and are not HMAC-signed, so there is nothing to sign with a secret. Left in `.env.example` as a placeholder in case a future change needs it; safe to leave as-is or delete.                                                                                                             |
+| `ERROR_DSN`      | Optional. A Sentry-compatible DSN (GlitchTip works). When set, an unexpected server error is posted there with the error, its stack, the request method and the path, and nothing else: no query string, headers, cookies or body. Unset means nothing is sent. From inside Docker the DSN host must be reachable from the container, for example `host.docker.internal` rather than `localhost`. |
 
 ## Deployment
 
