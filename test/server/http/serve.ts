@@ -1,6 +1,5 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Db } from "../../../src/server/db/connect.ts";
@@ -19,6 +18,12 @@ export function clientFixture(): string {
   return dir;
 }
 
+export function portOf(server: Server): number {
+  const address = server.address();
+  if (address === null || typeof address === "string") throw new Error("server has no port");
+  return address.port;
+}
+
 export async function serve(
   clientDir: string,
   db: Db = createTestDb(),
@@ -27,6 +32,5 @@ export async function serve(
     void handle({ clientDir, db }, req, res);
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-  const { port } = server.address() as AddressInfo;
-  return { base: `http://127.0.0.1:${port}`, server, db };
+  return { base: `http://127.0.0.1:${portOf(server)}`, server, db };
 }

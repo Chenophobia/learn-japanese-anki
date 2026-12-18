@@ -1,23 +1,38 @@
-export type UnitKind = "kana" | "kanji" | "vocab" | "grammar";
+import { z } from "zod/mini";
 
-export type KanaFront = { char: string };
-export type KanaBack = { romaji: string; mnemonic: string };
+export const unitKindSchema = z.enum(["kana", "kanji", "vocab", "grammar"]);
+export type UnitKind = z.infer<typeof unitKindSchema>;
 
-export type KanjiFront = { char: string };
-export type KanjiBack = { meaning: string; reading: string; example_word: string };
+const charFrontSchema = z.object({ char: z.string() });
 
-export type VocabFront = { word: string };
-export type VocabBack = { reading: string; meaning: string; example_sentence: string };
+export const cardFacesSchema = z.discriminatedUnion("unitKind", [
+  z.object({
+    unitKind: z.literal("kana"),
+    front: charFrontSchema,
+    back: z.object({ romaji: z.string(), mnemonic: z.string() }),
+  }),
+  z.object({
+    unitKind: z.literal("kanji"),
+    front: charFrontSchema,
+    back: z.object({ meaning: z.string(), reading: z.string(), example_word: z.string() }),
+  }),
+  z.object({
+    unitKind: z.literal("vocab"),
+    front: z.object({ word: z.string() }),
+    back: z.object({ reading: z.string(), meaning: z.string(), example_sentence: z.string() }),
+  }),
+  z.object({
+    unitKind: z.literal("grammar"),
+    front: z.object({ pattern: z.string() }),
+    back: z.object({ meaning: z.string(), example: z.string() }),
+  }),
+]);
+export type CardFaces = z.infer<typeof cardFacesSchema>;
+export type CardFront = CardFaces["front"];
+export type CardBack = CardFaces["back"];
 
-export type GrammarFront = { pattern: string };
-export type GrammarBack = { meaning: string; example: string };
-
-export type CardFront = KanaFront | KanjiFront | VocabFront | GrammarFront;
-export type CardBack = KanaBack | KanjiBack | VocabBack | GrammarBack;
-
-export function parseCardFaces(
-  frontJson: string,
-  backJson: string,
-): { front: CardFront; back: CardBack } {
-  return { front: JSON.parse(frontJson), back: JSON.parse(backJson) };
+export function parseCardFaces(unitKind: string, frontJson: string, backJson: string): CardFaces {
+  const front: unknown = JSON.parse(frontJson);
+  const back: unknown = JSON.parse(backJson);
+  return cardFacesSchema.parse({ unitKind, front, back });
 }

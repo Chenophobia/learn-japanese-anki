@@ -1,90 +1,74 @@
-import type { CardBack, CardFront, UnitKind } from "../../shared/cards.ts";
+import type { CardFaces } from "../../shared/cards.ts";
 
 const FACE =
   "col-start-1 row-start-1 flex min-h-64 flex-col items-center justify-center gap-6 " +
   "rounded-2xl border border-hairline bg-surface p-6 text-center [backface-visibility:hidden] " +
   "[-webkit-backface-visibility:hidden] sm:min-h-80 sm:p-10";
 
-function FrontFace({ kind, front }: { kind: UnitKind; front: CardFront }) {
-  if (kind === "kana" || kind === "kanji") {
-    return (
-      <div className="text-ink text-8xl leading-none sm:text-9xl">
-        {(front as { char: string }).char}
-      </div>
-    );
+function FrontFace({ faces }: { faces: CardFaces }) {
+  switch (faces.unitKind) {
+    case "kana":
+    case "kanji":
+      return <div className="text-ink text-8xl leading-none sm:text-9xl">{faces.front.char}</div>;
+    case "vocab":
+      return (
+        <div className="text-ink max-w-full text-5xl leading-tight break-words sm:text-6xl">
+          {faces.front.word}
+        </div>
+      );
+    case "grammar":
+      return (
+        <div className="text-ink max-w-md text-3xl leading-snug break-words sm:text-4xl">
+          {faces.front.pattern}
+        </div>
+      );
+    default: {
+      const _exhaustive: never = faces;
+      return _exhaustive;
+    }
   }
-  if (kind === "vocab") {
-    return (
-      <div className="text-ink max-w-full text-5xl leading-tight break-words sm:text-6xl">
-        {(front as { word: string }).word}
-      </div>
-    );
-  }
-  return (
-    <div className="text-ink max-w-md text-3xl leading-snug break-words sm:text-4xl">
-      {(front as { pattern: string }).pattern}
-    </div>
-  );
 }
 
-function BackFace({ kind, back }: { kind: UnitKind; back: CardBack }) {
-  if (kind === "kana") {
-    const { romaji, mnemonic } = back as { romaji: string; mnemonic: string };
-    return (
-      <>
-        <p className="text-ink text-2xl font-semibold">{romaji}</p>
-        <p className="text-ink-muted text-sm break-words">{mnemonic}</p>
-      </>
-    );
+function BackFace({ faces }: { faces: CardFaces }) {
+  switch (faces.unitKind) {
+    case "kana":
+      return (
+        <>
+          <p className="text-ink text-2xl font-semibold">{faces.back.romaji}</p>
+          <p className="text-ink-muted text-sm break-words">{faces.back.mnemonic}</p>
+        </>
+      );
+    case "kanji":
+      return (
+        <>
+          <p className="text-ink text-2xl font-semibold">{faces.back.meaning}</p>
+          <p className="text-ink-muted text-lg">{faces.back.reading}</p>
+          <p className="text-ink-muted text-sm break-words">{faces.back.example_word}</p>
+        </>
+      );
+    case "vocab":
+      return (
+        <>
+          <p className="text-ink-muted text-lg">{faces.back.reading}</p>
+          <p className="text-ink text-2xl font-semibold">{faces.back.meaning}</p>
+          <p className="text-ink-muted text-sm break-words">{faces.back.example_sentence}</p>
+        </>
+      );
+    case "grammar":
+      return (
+        <>
+          <p className="text-ink text-2xl font-semibold">{faces.back.meaning}</p>
+          <p className="text-ink-muted text-sm break-words">{faces.back.example}</p>
+        </>
+      );
+    default: {
+      const _exhaustive: never = faces;
+      return _exhaustive;
+    }
   }
-  if (kind === "kanji") {
-    const { meaning, reading, example_word } = back as {
-      meaning: string;
-      reading: string;
-      example_word: string;
-    };
-    return (
-      <>
-        <p className="text-ink text-2xl font-semibold">{meaning}</p>
-        <p className="text-ink-muted text-lg">{reading}</p>
-        <p className="text-ink-muted text-sm break-words">{example_word}</p>
-      </>
-    );
-  }
-  if (kind === "vocab") {
-    const { reading, meaning, example_sentence } = back as {
-      reading: string;
-      meaning: string;
-      example_sentence: string;
-    };
-    return (
-      <>
-        <p className="text-ink-muted text-lg">{reading}</p>
-        <p className="text-ink text-2xl font-semibold">{meaning}</p>
-        <p className="text-ink-muted text-sm break-words">{example_sentence}</p>
-      </>
-    );
-  }
-  const { meaning, example } = back as { meaning: string; example: string };
-  return (
-    <>
-      <p className="text-ink text-2xl font-semibold">{meaning}</p>
-      <p className="text-ink-muted text-sm break-words">{example}</p>
-    </>
-  );
 }
 
-export function StudyCard({
-  kind,
-  front,
-  back,
-  revealed,
-}: {
-  kind: UnitKind;
-  front: CardFront;
-  back: CardBack;
-  revealed: boolean;
-}) {
+export function StudyCard({ faces, revealed }: { faces: CardFaces; revealed: boolean }) {
   return (
     <div className="[perspective:1200px]">
       <div
@@ -93,7 +77,7 @@ export function StudyCard({
         }`}
       >
         <div className={FACE} inert={revealed} aria-hidden={revealed}>
-          <FrontFace kind={kind} front={front} />
+          <FrontFace faces={faces} />
         </div>
         <div
           className={`${FACE} [transform:rotateY(180deg)]`}
@@ -101,7 +85,7 @@ export function StudyCard({
           aria-hidden={!revealed}
         >
           <div className="max-w-md space-y-2">
-            <BackFace kind={kind} back={back} />
+            <BackFace faces={faces} />
           </div>
         </div>
       </div>

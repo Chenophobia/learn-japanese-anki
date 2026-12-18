@@ -44,7 +44,11 @@ export type HeatCell = {
 
 function heatLevel(count: number, max: number): HeatLevel {
   if (count === 0 || max === 0) return 0;
-  return Math.min(4, Math.max(1, Math.ceil((count / max) * 4))) as HeatLevel;
+  const share = count / max;
+  if (share > 0.75) return 4;
+  if (share > 0.5) return 3;
+  if (share > 0.25) return 2;
+  return 1;
 }
 
 export function heatmapCells(

@@ -115,7 +115,9 @@ describe("applyRating", () => {
 
   it("round-trips through ISO strings without drift", () => {
     let row = newUserCard(NOW);
-    for (const [i, rating] of [Rating.Good, Rating.Hard, Rating.Good, Rating.Easy].entries()) {
+    for (const [i, rating] of (
+      [Rating.Good, Rating.Hard, Rating.Good, Rating.Easy] as const
+    ).entries()) {
       const at = new Date(new Date(row.due).getTime() + i * 1000);
       row = applyRating(row, rating, at).next;
       assert.strictEqual(Number.isFinite(new Date(row.due).getTime()), true);

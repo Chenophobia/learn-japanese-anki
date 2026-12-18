@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { at } from "../../../src/server/db/rows.ts";
 import { curriculum } from "../../../src/server/seed/index.ts";
 import type { SeedUnit } from "../../../src/server/seed/types.ts";
+import { cardFacesSchema } from "../../../src/shared/cards.ts";
 
 const allUnits = (): SeedUnit[] => curriculum.flatMap((c) => c.units);
 
@@ -144,5 +145,14 @@ describe("curriculum", () => {
     const fronts = allUnits().flatMap((u) => u.cards.map((c) => JSON.stringify(c.front)));
     const dupes = fronts.filter((f, i) => fronts.indexOf(f) !== i);
     assert.deepStrictEqual(dupes, []);
+  });
+
+  it("gives every card the faces its unit kind requires", () => {
+    const mismatched = allUnits().flatMap((unit) =>
+      unit.cards
+        .filter((card) => !cardFacesSchema.safeParse({ unitKind: unit.kind, ...card }).success)
+        .map((card) => `${unit.title}: ${JSON.stringify(card.front)}`),
+    );
+    assert.deepStrictEqual(mismatched, []);
   });
 });
