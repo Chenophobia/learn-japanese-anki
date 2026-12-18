@@ -31,6 +31,9 @@ On the running app, signed in, on `/study` with a card showing:
 - The report says plainly that nobody heard a real voice, that the real recordings do not exist yet, and that playing on an iPhone was not checked.
 
 ## Known
+- An earlier run of this ticket built the feature and it is already merged into the branch you start from, together with its design note and report under `docs/work/LJA-6/`. It was stopped only because its browser flow used a test recording that was not real audio; that is fixed (the flow now uses a real silent recording and waits for the card to finish turning). Do not rebuild. Read what is there, check every done-check line against it, fix what falls short, and bring the two notes up to date.
+- Known gap to close: the flow's replay checks (the "Play sound" button and the R key) must prove the recording started again, by counting play events or seeing the position return to the start, not merely that audio is not paused.
+- The verify driver starts Chrome muted. Keep it so: no test may send sound to the machine's speakers.
 - The person rejected the browser's built-in speech as sounding poor. Recorded audio from VOICEVOX is the decision. The recordings themselves are made by a later ticket (LJA-7) and a person; this ticket ships with an empty list file and no real recordings.
 - The list file's shape is this ticket's to define and LJA-7's to fill: it needs the voice name for the credit and a map from text to file name. File names will be a hash, with the `.m4a` extension (AAC).
 - Phone browsers only play sound started inside a tap or key press, and are unreliable with more than one audio element. One audio element for the whole page, started inside the gesture, is what works.
