@@ -9,6 +9,9 @@ import { waitFor } from "../lib/cdp.mjs";
 
 const FIXTURE_FILE = "verify-fixture.m4a";
 const MISSING_FILE = "verify-fixture-missing.m4a";
+const FLIP_SETTLE_MS = 400;
+const SILENT_M4A_BASE64 =
+  "AAAAHGZ0eXBNNEEgAAACAE00QSBpc29taXNvMgAAA/ttb292AAAAbG12aGQAAAAAAAAAAAAAAAAAAFYiAAECZgABAAABAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAADJXRyYWsAAABcdGtoZAAAAAMAAAAAAAAAAAAAAAEAAAAAAAECZgAAAAAAAAAAAAAAAQEAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAACRlZHRzAAAAHGVsc3QAAAAAAAAAAQABAmYAAAQAAAEAAAAAAp1tZGlhAAAAIG1kaGQAAAAAAAAAAAAAAAAAAFYiAAEIAFXEAAAAAAAtaGRscgAAAAAAAAAAc291bgAAAAAAAAAAAAAAAFNvdW5kSGFuZGxlcgAAAAJIbWluZgAAABBzbWhkAAAAAAAAAAAAAAAkZGluZgAAABxkcmVmAAAAAAAAAAEAAAAMdXJsIAAAAAEAAAIMc3RibAAAAGpzdHNkAAAAAAAAAAEAAABabXA0YQAAAAAAAAABAAAAAAAAAAAAAQAQAAAAAFYiAAAAAAA2ZXNkcwAAAAADgICAJQABAASAgIAXQBUAAAAAAB9AAAAC3QWAgIAFE4hW5QAGgICAAQIAAAAYc3R0cwAAAAAAAAABAAAAQgAABAAAAAAcc3RzYwAAAAAAAAABAAAAAQAAAEIAAAABAAABHHN0c3oAAAAAAAAAAAAAAEIAAAAVAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAUc3RjbwAAAAAAAAABAAAEJwAAABpzZ3BkAQAAAHJvbGwAAAACAAAAAf//AAAAHHNiZ3AAAAAAcm9sbAAAAAEAAABCAAAAAQAAAGJ1ZHRhAAAAWm1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAG1kaXJhcHBsAAAAAAAAAAAAAAAALWlsc3QAAAAlqXRvbwAAAB1kYXRhAAAAAQAAAABMYXZmNjMuMTYuMTAwAAAACGZyZWUAAAEhbWRhdN4CAExhdmM2My4yNC4xMDAAAABADgAAIAcAACAHAAAgBwAAIAcAACAHAAAgBwAAIAcAACAHAAAgBwAAIAcAACAHAAAgBwAAIAcAACAHAAAgBwAAIAcAACAHAAAgBwAAIAcAACAHAAAgBwAAIAcAACAHAAAgBwAAIAcAACAHAAAgBwAAIAcAACAHAAAgBwAAIAcAACAHAAAgBwAAIAcAACAHAAAgBwAAIAcAACAHAAAgBwAAIAcAACAHAAAgBwAAIAcAACAHAAAgBwAAIAcAACAHAAAgBwAAIAcAACAHAAAgBwAAIAcAACAHAAAgBwAAIAcAACAHAAAgBwAAIAcAACAHAAAgBwAAIAcAACAHAAAgBwAAIAcAACAH";
 
 function userRow(dataDir, username) {
   const db = connect(join(dataDir, "app.db"));
@@ -89,6 +92,7 @@ async function revealCurrentCard(cdp) {
   await waitFor(async () => ((await ratingButtonsVisible(cdp)) ? true : null), {
     label: "tapping the card revealed it",
   });
+  await new Promise((resolve) => setTimeout(resolve, FLIP_SETTLE_MS));
 }
 
 async function rateGoodAndWait(cdp, log, step) {
@@ -207,8 +211,12 @@ async function assertAutoPlayToggle(cdp, log, shot, baseUrl) {
       label: "reloaded /study",
     },
   );
-  const afterReload = await cdp.evalExpr(
-    `document.querySelector('button[aria-label^="Automatic sound"]')?.getAttribute("aria-label")`,
+  const afterReload = await waitFor(
+    () =>
+      cdp.evalExpr(
+        `document.querySelector('button[aria-label^="Automatic sound"]')?.getAttribute("aria-label") ?? null`,
+      ),
+    { label: "the speaker toggle rendered after the reload" },
   );
   if (afterReload !== "Automatic sound: off")
     throw new Error("autoplay preference did not survive a reload");
@@ -224,7 +232,7 @@ export async function run({ cdp, log, shot, baseUrl, user, dataDir, repoRoot }) 
 
   const manifestPath = join(repoRoot, "build/client/audio/manifest.json");
   const originalManifest = await readFile(manifestPath, "utf8");
-  const fixtureBody = Buffer.from("fake m4a bytes for verify");
+  const fixtureBody = Buffer.from(SILENT_M4A_BASE64, "base64");
   const manifest = {
     voice: "Verify Voice",
     recordings: {
