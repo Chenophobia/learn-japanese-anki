@@ -9,7 +9,7 @@ A new Practice tab lets the user go over every card they have already learned, a
 On the running app, signed in:
 1. The header shows Map, Study, Practice and Stats. Practice opens `/practice`, with the page title "Practice", and is marked as the current page there.
 2. `/practice` shows one card the user has already been introduced to in Study (it has been rated at least once). It never shows a card the user has not met.
-3. The card behaves as it does on Study after LJA-6: click, "Show answer" or Space turns it; the reading and the definition show; the reading is spoken; "Play sound" and the sound switch work and share the same on/off choice.
+3. The card behaves as it does on Study after LJA-6: click, "Show answer" or Space turns it; the reading and the definition show; the recording plays; "Play sound" and the sound switch work and share the same on/off choice.
 4. After the card is turned, a "Next" button (and Space or Enter) brings another card. There are no rating buttons.
 5. It never ends. Every learned card is shown once, in random order, before any card is shown a second time; then the order is shuffled again and it carries on. The same card never comes twice in a row unless it is the only one.
 6. A row of filters, All, Kana, Kanji, Vocabulary and Grammar, limits practice to that kind. A kind with no learned cards is disabled. The page shows how many cards are in the current selection and how many have been practised in this visit.
