@@ -17,7 +17,7 @@ On the running app, signed in, on `/study` with a card showing:
 6. Moving to the next card, or leaving the page, stops any sound still playing.
 7. A card with no recording, or a recording that fails to load, breaks nothing: the card turns, the text shows, the "Play sound" button is hidden, and the browser's own speech is never used as a stand-in.
 8. Recordings are ordinary files served by the app to signed-in and signed-out browsers alike, cacheable for a long time, with the right content type, and they play in Safari on iPhone, Chrome and Firefox.
-9. A command, `npm run audio`, makes the recordings: it reads every card in the seed data, asks a VOICEVOX engine (address from `VOICEVOX_URL`, default `http://127.0.0.1:50021`; voice from `VOICEVOX_SPEAKER`, default `2`) for each distinct text, compresses the result, and writes the files plus one list the app uses to find a card's recording. Run again, it only makes what is missing or whose text changed, and removes recordings no card uses. With no engine reachable it stops with a clear message and changes nothing.
+9. A command, `npm run audio` (already in `package.json`, running `scripts/audio.ts`), makes the recordings: it reads every card in the seed data, asks a VOICEVOX engine (address from `VOICEVOX_URL`, default `http://127.0.0.1:50021`; voice from `VOICEVOX_SPEAKER`, default `2`) for each distinct text, compresses the result, and writes the files plus one list the app uses to find a card's recording. Run again, it only makes what is missing or whose text changed, and removes recordings no card uses. With no engine reachable it stops with a clear message and changes nothing.
 10. The app shows the credit line "Voice: VOICEVOX" with the voice's name, as VOICEVOX's terms ask, somewhere visible but out of the way.
 11. Rating, the queue counts, the slide animation and reduced-motion behaviour are unchanged.
 
@@ -42,6 +42,7 @@ On the running app, signed in, on `/study` with a card showing:
 ## Constraints
 - No change to the database schema, the migration, or the seed data.
 - No new dependency.
+- Do not change the `scripts` section of `package.json`; the `audio` entry is already there and the orchestrator blocks any ticket that edits it.
 - Do not touch `deploy/` or the Dockerfile's runtime layout.
 - Do not edit gate or CI configuration.
 - Commit locally on the branch the orchestrator checked out. Do not push.

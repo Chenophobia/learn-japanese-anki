@@ -15,6 +15,7 @@
     "create-user": "node --experimental-strip-types scripts/create-user.ts",
     "set-password": "node --experimental-strip-types scripts/set-password.ts",
     "reseed": "node --experimental-strip-types scripts/reseed.ts",
+    "audio": "node --experimental-strip-types scripts/audio.ts",
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {
