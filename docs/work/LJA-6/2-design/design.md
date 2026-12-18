@@ -1,47 +1,39 @@
 # LJA-6 design
 
-## Found
-Study.tsx owns `revealed` state and a single keydown listener; StudyCard.tsx is a pure
-flip presentational component; reveal is reached three ways today (Space, "Show answer"
-button) and must gain a fourth (tap the card). `src/shared/cards.ts` has no discriminant
-tying `UnitKind` to its front/back member — consumers already cast by `kind`. Seed data
-shows kanji's `example_word` as `"日本 (にほん — Japan)"` and grammar's `example` as
-`"…ます。(English here.)"` — the text before the first `(` is the Japanese-only text the
-ticket wants. There is no localStorage anywhere yet; the only persisted client prefs
-(theme) use a plain cookie read server-side for SSR paint — audio autoplay has no SSR
-concern, so localStorage is the simpler fit. `static/` is Vite's `publicDir`, copied
-verbatim into `build/client/`, which is exactly `clientDir` the server already serves
-from — so audio files/manifest under `static/audio/` reach `/audio/*` through the
-existing static path with zero Dockerfile/deploy changes. `static.ts`'s `readAsset` has
-no Range support; missing assets fall through to the SPA shell, which is wrong for audio.
+## Found (original pass)
+Study.tsx owns `revealed` state and one keydown listener; reveal had two triggers
+(Space, "Show answer") and needed a third (tap). Kanji's `example_word` and grammar's
+`example` carry English/reading in `(...)` — Japanese-only text is before the first `(`.
+No localStorage existed yet; autoplay preference has no SSR concern, so it's the
+simplest fit. `static/` is Vite's `publicDir`, already served as `clientDir` — audio
+under `static/audio/` reaches `/audio/*` with no Dockerfile change. `static.ts` had no
+Range support and let a missing asset fall through to the SPA shell.
 
-## Shapes considered
-- Audio dir as a new top-level `audio/` served via a new `AppConfig.audioDir` + new env
-  var: rejected — needs a Dockerfile COPY line (forbidden) to reach production.
-- Reveal-triggered autoplay as a `useEffect` on `[revealed, cardId]`: rejected — toggling
-  the autoplay setting while already revealed would risk replaying; an imperative
-  `reveal()` called from all three trigger sites (tap, button, Space) is simpler and exact.
-- One `<PlaySoundButton>`/`<ReadingLine>`/`<AutoPlayToggle>` set of small presentational
-  components under `src/client/components/`, and a non-React singleton `HTMLAudioElement`
-  module under `src/client/audio/`, so Study and the future Practice page share one
-  audio element, one manifest fetch, and one autoplay preference without copy-paste.
+## Shapes considered (original pass)
+- New `AppConfig.audioDir` + env var: rejected, needs a Dockerfile COPY (forbidden).
+- Autoplay as a `useEffect` on `[revealed, cardId]`: rejected, risks replay on toggle;
+  an imperative `reveal()` from all trigger sites is simpler and exact.
+- Chosen: small presentational components plus a non-React singleton `<audio>` module
+  under `src/client/audio/`, shared by Study and the future Practice page.
 
-## Files expected to touch
-- `src/shared/card-audio.ts` (+test): `recordingText`, `AudioManifest`, `recordingUrl`.
-- `src/server/http/static.ts`, `app.ts` (+tests): `.m4a` MIME, Range→206, immutable cache
-  for audio files by extension, 404 (not SPA fallback) for a missing `/audio/*` path.
-- `static/audio/manifest.json`: ships `{"voice":"","recordings":{}}`.
-- `src/client/audio/{manifest,player,useCardAudio,autoplay-preference}.ts`.
-- `src/client/components/{PlaySoundButton,AutoPlayToggle,VoiceCredit,ReadingLine}.tsx`.
-- `src/client/pages/Study.tsx`, `components/StudyCard.tsx`: tap-to-flip, R key, credit
-  line, toggle near counts.
-- `tools/verify/flows/card-audio.mjs`, `docs/react-rebuild/feature-inventory.md`.
+## Files touched (original pass)
+`src/shared/card-audio.ts`, `src/server/http/{static,app}.ts`, `static/audio/manifest.json`,
+`src/client/audio/*`, `src/client/components/{PlaySoundButton,AutoPlayToggle,VoiceCredit,
+ReadingLine}.tsx`, `Study.tsx`, `StudyCard.tsx`, `tools/verify/flows/card-audio.mjs`.
 
-## Risks
-- "Beside the reading text" has no literal reading field for grammar backs; placing the
-  button beside each kind's reading-equivalent line (romaji/reading/reading, meaning for
-  grammar) is a judgment call, called out in the report.
-- The verify flow needs fixture audio under `build/client/audio/`, not the real
-  (committed, empty) `static/audio/`; it writes/removes them around the build output.
-- Flip rotation duration and reduced-motion for the flip itself are a pre-existing gap
-  (only the slide respects it); left unchanged, out of this ticket's scope.
+## Risks (original pass)
+- "Beside the reading text" has no literal field for grammar backs; placed beside the
+  meaning line there, a judgment call noted in the report.
+- Flip rotation ignores `prefers-reduced-motion` (pre-existing) — left unchanged.
+
+## Re-opened: closing the replay-check gap
+The orchestrator's prior pass flagged that the flow's replay checks (the "Play sound"
+button and R) only asserted `audio.paused === false` after the trigger — true before the
+trigger too whenever the initial reveal's recording was still playing, so a no-op click
+could pass. `player.ts`'s `play()` unconditionally sets `el.currentTime = 0` before
+`.play()`, which fires a `seeked` event every call regardless of prior paused state —
+exactly the "position returned to the start" signal the ticket asks for. Fix: install
+one `seeked` listener on the shared `<audio>` element once the first preload is
+confirmed, and assert the counter strictly increases around each trigger (initial
+reveal, the button, R, and the autoplay-off button check). Only
+`tools/verify/flows/card-audio.mjs` changed; no product code.

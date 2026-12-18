@@ -79,6 +79,31 @@ function audioPaused(cdp) {
   return cdp.evalExpr(`document.querySelector("audio")?.paused ?? null`);
 }
 
+function installReplayCounter(cdp) {
+  return cdp.evalExpr(`
+    (() => {
+      if (window.__replayCount !== undefined) return true;
+      window.__replayCount = 0;
+      document.querySelector("audio").addEventListener("seeked", () => {
+        window.__replayCount++;
+      });
+      return true;
+    })()
+  `);
+}
+
+function replayCount(cdp) {
+  return cdp.evalExpr(`window.__replayCount ?? 0`);
+}
+
+async function assertReplayed(cdp, trigger, label) {
+  const before = await replayCount(cdp);
+  await trigger();
+  await waitFor(async () => ((await replayCount(cdp)) > before ? true : null), {
+    label: `${label} restarted the recording from the start`,
+  });
+}
+
 function playButtonPresent(cdp) {
   return cdp.evalExpr(`document.querySelector('button[aria-label="Play sound"]') !== null`);
 }
@@ -119,9 +144,10 @@ async function assertHappyPath(cdp, log, shot, card) {
   await log(
     `step 7: card ${card.cardId} (${card.kind}, "${card.text}") preloaded before it was turned`,
   );
+  await installReplayCounter(cdp);
 
   await revealCurrentCard(cdp);
-  await waitFor(async () => (await audioPaused(cdp)) === false, {
+  await waitFor(async () => ((await replayCount(cdp)) > 0 ? true : null), {
     label: "turning the card played its recording once",
   });
   await log("step 1/3: tapping the card turned it over and played its recording");
@@ -136,17 +162,17 @@ async function assertHappyPath(cdp, log, shot, card) {
   if (buttonSize.width < 44 || buttonSize.height < 44) {
     throw new Error(`Play sound button too small: ${JSON.stringify(buttonSize)}`);
   }
-  await cdp.clickOn(`document.querySelector('button[aria-label="Play sound"]')`);
-  await waitFor(async () => (await audioPaused(cdp)) === false, {
-    label: "the Play sound button replayed the recording",
-  });
-  await log('step 4: the "Play sound" button is at least 44px square and replays the recording');
+  await assertReplayed(
+    cdp,
+    () => cdp.clickOn(`document.querySelector('button[aria-label="Play sound"]')`),
+    "the Play sound button",
+  );
+  await log(
+    'step 4: the "Play sound" button is at least 44px square and restarts the recording from the start',
+  );
 
-  await cdp.pressKey("r");
-  await waitFor(async () => (await audioPaused(cdp)) === false, {
-    label: "the R key replayed the recording",
-  });
-  await log("step 4: pressing R replayed the recording");
+  await assertReplayed(cdp, () => cdp.pressKey("r"), "the R key");
+  await log("step 4: pressing R restarted the recording from the start");
 
   const audioCount = await cdp.evalExpr(`document.querySelectorAll("audio").length`);
   if (audioCount !== 1)
@@ -197,10 +223,11 @@ async function assertAutoPlayToggle(cdp, log, shot, baseUrl) {
     throw new Error("turning the card auto-played despite autoplay being off");
   await log("step 5: with autoplay off, turning the card does not play the recording");
 
-  await cdp.clickOn(`document.querySelector('button[aria-label="Play sound"]')`);
-  await waitFor(async () => (await audioPaused(cdp)) === false, {
-    label: "Play sound still works with autoplay off",
-  });
+  await assertReplayed(
+    cdp,
+    () => cdp.clickOn(`document.querySelector('button[aria-label="Play sound"]')`),
+    "Play sound with autoplay off",
+  );
   await log('step 5: the "Play sound" button still works with autoplay off');
   await shot("03-autoplay-off");
 
