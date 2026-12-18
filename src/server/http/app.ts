@@ -15,6 +15,7 @@ import {
 } from "../auth/session.ts";
 import { getUserByUsername } from "../auth/users.ts";
 import type { Db } from "../db/connect.ts";
+import { parsePracticeKind, practiceCards, practiceCounts } from "../practice.ts";
 import { chapterProgress } from "../progress.ts";
 import { currentUnitId, nextDueTime, nextQueueItem, queueCounts, recordReview } from "../queue.ts";
 import { previewRatings } from "../scheduler.ts";
@@ -189,6 +190,23 @@ async function handleStudy(config: AppConfig, req: IncomingMessage, res: ServerR
   });
 }
 
+async function handlePractice(
+  config: AppConfig,
+  req: IncomingMessage,
+  res: ServerResponse,
+  url: URL,
+) {
+  const user = await requireUser(config, req, res);
+  if (!user) return;
+  const kind = parsePracticeKind(url.searchParams.get("kind"));
+  const cards = practiceCards(config.db, user.id, kind).map((row) => ({
+    cardId: row.cardId,
+    unitKind: row.unitKind,
+    ...parseCardFaces(row.frontJson, row.backJson),
+  }));
+  sendJson(res, 200, { kind, counts: practiceCounts(config.db, user.id), cards });
+}
+
 type RateBody = { cardId: number; rating: number };
 
 function parseRateBody(raw: unknown): RateBody | null {
@@ -294,6 +312,31 @@ function sendAsset(res: ServerResponse, req: IncomingMessage, asset: Asset) {
   res.end(asset.body.subarray(range.start, range.end + 1));
 }
 
+async function handleGetApi(
+  config: AppConfig,
+  req: IncomingMessage,
+  res: ServerResponse,
+  url: URL,
+): Promise<boolean> {
+  if (url.pathname === "/api/map") {
+    await handleMap(config, req, res);
+    return true;
+  }
+  if (url.pathname === "/api/study") {
+    await handleStudy(config, req, res);
+    return true;
+  }
+  if (url.pathname === "/api/stats") {
+    await handleStats(config, req, res);
+    return true;
+  }
+  if (url.pathname === "/api/practice") {
+    await handlePractice(config, req, res, url);
+    return true;
+  }
+  return false;
+}
+
 export async function handle(config: AppConfig, req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? "/", "http://localhost");
 
@@ -301,16 +344,7 @@ export async function handle(config: AppConfig, req: IncomingMessage, res: Serve
     await handlePost(config, req, res, url);
     return;
   }
-  if (req.method === "GET" && url.pathname === "/api/map") {
-    await handleMap(config, req, res);
-    return;
-  }
-  if (req.method === "GET" && url.pathname === "/api/study") {
-    await handleStudy(config, req, res);
-    return;
-  }
-  if (req.method === "GET" && url.pathname === "/api/stats") {
-    await handleStats(config, req, res);
+  if (req.method === "GET" && (await handleGetApi(config, req, res, url))) {
     return;
   }
   if (req.method !== "GET" && req.method !== "HEAD") {
