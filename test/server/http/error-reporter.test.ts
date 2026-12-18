@@ -1,23 +1,31 @@
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { describe, it } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { z } from "zod/mini";
 import { requestListener } from "../../../src/server/http/app.ts";
 import { createErrorReporter } from "../../../src/server/http/error-reporter.ts";
 import { createTestDb } from "../../support/test-db.ts";
-import { clientFixture } from "./serve.ts";
+import { clientFixture, portOf } from "./serve.ts";
 
 type Received = { path: string; auth: string | undefined; body: string };
 
-type ReportedEvent = {
-  request: { method: string; url: string };
-  exception: { values: { type: string; value: string; stacktrace: { frames: unknown[] } }[] };
-};
+const reportedEventSchema = z.object({
+  request: z.object({ method: z.string(), url: z.string() }),
+  exception: z.object({
+    values: z.array(
+      z.object({
+        type: z.string(),
+        value: z.string(),
+        stacktrace: z.object({ frames: z.array(z.unknown()) }),
+      }),
+    ),
+  }),
+});
 
 async function listen(server: Server): Promise<number> {
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-  return (server.address() as AddressInfo).port;
+  return portOf(server);
 }
 
 async function startTracker() {
@@ -69,7 +77,7 @@ describe("error reporting", () => {
         assert.ok(report);
         assert.equal(report.path, "/api/7/store/");
         assert.match(report.auth ?? "", /sentry_key=publickey/);
-        const event = JSON.parse(report.body) as ReportedEvent;
+        const event = reportedEventSchema.parse(JSON.parse(report.body));
         assert.deepEqual(event.request, { method: "GET", url: "/login" });
         assert.equal(event.exception.values[0]?.type, "Error");
         assert.match(event.exception.values[0]?.value ?? "", /ENOENT/);

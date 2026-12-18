@@ -1,13 +1,10 @@
 import { Fragment } from "react";
-import type { ChapterProgress, UnitProgress } from "../../server/progress.ts";
-import type { QueueCounts } from "../../server/queue.ts";
+import { type ChapterProgress, mapDataSchema, type UnitProgress } from "../../shared/api.ts";
 import { DisclosureChevron } from "../components/DisclosureChevron.tsx";
 import { ProgressBar } from "../components/ProgressBar.tsx";
 import { RollingNumber } from "../components/RollingNumber.tsx";
 import { navigateOnClick } from "../shell/router.ts";
 import { useAuthedJson } from "../shell/useAuthedJson.ts";
-
-type MapData = { chapters: ChapterProgress[]; counts: QueueCounts };
 
 const TRACK_LABELS: Record<ChapterProgress["kind"], string> = {
   kana: "Alphabet",
@@ -93,7 +90,7 @@ function UnitRow({
 }
 
 export function CourseMap() {
-  const data = useAuthedJson<MapData>("/api/map");
+  const data = useAuthedJson("/api/map", mapDataSchema);
 
   if (!data) return <p className="text-ink-muted text-sm">Loading…</p>;
 

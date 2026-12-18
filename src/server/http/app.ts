@@ -1,6 +1,9 @@
 import { readFile } from "node:fs/promises";
 import type { IncomingMessage, RequestListener, ServerResponse } from "node:http";
 import { join } from "node:path";
+import { Rating } from "ts-fsrs";
+import { z } from "zod/mini";
+import type { MapData, StatsData, StudyData } from "../../shared/api.ts";
 import { parseCardFaces } from "../../shared/cards.ts";
 import { routeForSession } from "../auth/guard.ts";
 import { originAllowed } from "../auth/origin.ts";
@@ -35,25 +38,32 @@ type AppConfig = { clientDir: string; db: Db };
 
 const MAX_BODY_BYTES = 8192;
 
-type LoginBody = { username: string; password: string; remember: boolean };
+const loginBodySchema = z.object({
+  username: z.string(),
+  password: z.string(),
+  remember: z.unknown(),
+});
+
+const darkThemeBodySchema = z.object({ theme: z.literal("dark") });
+
+const rateBodySchema = z.object({
+  cardId: z.int(),
+  rating: z.literal([Rating.Again, Rating.Hard, Rating.Good, Rating.Easy]),
+});
 
 async function readJsonBody(req: IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = [];
   let size = 0;
-  for await (const chunk of req as AsyncIterable<Buffer>) {
+  for await (const chunk of req) {
+    if (!Buffer.isBuffer(chunk)) throw new Error("request body is not bytes");
     size += chunk.length;
     if (size > MAX_BODY_BYTES) throw new Error("body too large");
     chunks.push(chunk);
   }
   const text = Buffer.concat(chunks).toString("utf8");
-  return text ? JSON.parse(text) : {};
-}
-
-function parseLoginBody(raw: unknown): LoginBody | null {
-  if (typeof raw !== "object" || raw === null) return null;
-  const { username, password, remember } = raw as Record<string, unknown>;
-  if (typeof username !== "string" || typeof password !== "string") return null;
-  return { username: username.trim(), password, remember: remember === true };
+  if (!text) return {};
+  const body: unknown = JSON.parse(text);
+  return body;
 }
 
 function sendJson(
@@ -97,29 +107,25 @@ async function requireUser(
 
 async function handleLogin(config: AppConfig, req: IncomingMessage, res: ServerResponse, url: URL) {
   if (rejectCrossOrigin(req, res)) return;
-  let body: LoginBody | null;
-  try {
-    body = parseLoginBody(await readJsonBody(req));
-  } catch {
+  const parsed = loginBodySchema.safeParse(await readJsonBody(req).catch(() => undefined));
+  if (!parsed.success) {
     sendJson(res, 400, { error: "Malformed request." });
     return;
   }
-  if (!body) {
-    sendJson(res, 400, { error: "Malformed request." });
-    return;
-  }
-  const user = getUserByUsername(config.db, body.username);
-  const ok = user ? await verifyPassword(user.passwordHash, body.password) : false;
+  const username = parsed.data.username.trim();
+  const remember = parsed.data.remember === true;
+  const user = getUserByUsername(config.db, username);
+  const ok = user ? await verifyPassword(user.passwordHash, parsed.data.password) : false;
   if (!user || !ok) {
-    sendJson(res, 400, { error: "Incorrect username or password.", username: body.username });
+    sendJson(res, 400, { error: "Incorrect username or password.", username });
     return;
   }
-  const session = await createSession(config.db, user.id, body.remember);
+  const session = await createSession(config.db, user.id, remember);
   sendJson(
     res,
     200,
     { redirectTo: safeNextPath(url.searchParams.get("next")) },
-    { "set-cookie": sessionCookieHeader(SESSION_COOKIE, session.id, sessionMaxAge(body.remember)) },
+    { "set-cookie": sessionCookieHeader(SESSION_COOKIE, session.id, sessionMaxAge(remember)) },
   );
 }
 
@@ -132,10 +138,7 @@ async function handleTheme(req: IncomingMessage, res: ServerResponse) {
     sendJson(res, 400, { error: "Malformed request." });
     return;
   }
-  const theme =
-    typeof body === "object" && body !== null && (body as Record<string, unknown>).theme === "dark"
-      ? "dark"
-      : "light";
+  const theme = darkThemeBodySchema.safeParse(body).success ? "dark" : "light";
   sendJson(res, 200, { theme }, { "set-cookie": themeCookieHeader(theme) });
 }
 
@@ -145,7 +148,7 @@ async function handleMap(config: AppConfig, req: IncomingMessage, res: ServerRes
   sendJson(res, 200, {
     chapters: chapterProgress(config.db, user.id),
     counts: queueCounts(config.db, user.id),
-  });
+  } satisfies MapData);
 }
 
 async function handleStats(config: AppConfig, req: IncomingMessage, res: ServerResponse) {
@@ -154,7 +157,7 @@ async function handleStats(config: AppConfig, req: IncomingMessage, res: ServerR
   sendJson(res, 200, {
     stats: userStats(config.db, user.id),
     chapters: chapterProgress(config.db, user.id),
-  });
+  } satisfies StatsData);
 }
 
 async function handleStudy(config: AppConfig, req: IncomingMessage, res: ServerResponse) {
@@ -168,11 +171,10 @@ async function handleStudy(config: AppConfig, req: IncomingMessage, res: ServerR
     const curriculumFinished = currentUnitId(config.db, user.id) === null;
     const next = curriculumFinished ? null : nextDueTime(config.db, user.id, now);
     const laterToday = next && next < utcDayStart(now, 1) ? next.toISOString() : null;
-    sendJson(res, 200, { counts, item: null, curriculumFinished, laterToday });
+    sendJson(res, 200, { counts, item: null, curriculumFinished, laterToday } satisfies StudyData);
     return;
   }
 
-  const { front, back } = parseCardFaces(queueItem.frontJson, queueItem.backJson);
   sendJson(res, 200, {
     counts,
     curriculumFinished: false,
@@ -180,23 +182,11 @@ async function handleStudy(config: AppConfig, req: IncomingMessage, res: ServerR
     item: {
       cardId: queueItem.cardId,
       unitTitle: queueItem.unitTitle,
-      unitKind: queueItem.unitKind,
       isNew: queueItem.isNew,
-      front,
-      back,
+      ...parseCardFaces(queueItem.unitKind, queueItem.frontJson, queueItem.backJson),
       previews: previewRatings(queueItem.row, now),
     },
-  });
-}
-
-type RateBody = { cardId: number; rating: number };
-
-function parseRateBody(raw: unknown): RateBody | null {
-  if (typeof raw !== "object" || raw === null) return null;
-  const { cardId, rating } = raw as Record<string, unknown>;
-  if (typeof cardId !== "number" || !Number.isInteger(cardId)) return null;
-  if (typeof rating !== "number" || ![1, 2, 3, 4].includes(rating)) return null;
-  return { cardId, rating };
+  } satisfies StudyData);
 }
 
 async function handleRate(config: AppConfig, req: IncomingMessage, res: ServerResponse) {
@@ -204,17 +194,12 @@ async function handleRate(config: AppConfig, req: IncomingMessage, res: ServerRe
   const user = await requireUser(config, req, res);
   if (!user) return;
 
-  let body: RateBody | null;
-  try {
-    body = parseRateBody(await readJsonBody(req));
-  } catch {
+  const parsed = rateBodySchema.safeParse(await readJsonBody(req).catch(() => undefined));
+  if (!parsed.success) {
     sendJson(res, 400, { error: "Invalid review." });
     return;
   }
-  if (!body) {
-    sendJson(res, 400, { error: "Invalid review." });
-    return;
-  }
+  const body = parsed.data;
 
   const now = new Date();
   const expected = nextQueueItem(config.db, user.id, now);

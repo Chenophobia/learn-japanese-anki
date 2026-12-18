@@ -1,20 +1,10 @@
 import { and, asc, eq, gte, sql } from "drizzle-orm";
+import type { Stats } from "../shared/api.ts";
 import { heatmapRange } from "../shared/heatmap.ts";
 import type { Db } from "./db/connect.ts";
 import { reviewLogs, userCards } from "./db/schema.ts";
 import { MATURE_STABILITY_DAYS, REVIEW_STATE } from "./progress.ts";
 import { utcDayStart } from "./utc-day.ts";
-
-export type Stats = {
-  learned: number;
-  mature: number;
-  young: number;
-  streak: number;
-  retention: number | null;
-  dueToday: number;
-  dueTomorrow: number;
-  reviewsByDay: Array<{ date: string; count: number }>;
-};
 
 function isoDay(date: Date): string {
   return utcDayStart(date).toISOString().slice(0, 10);

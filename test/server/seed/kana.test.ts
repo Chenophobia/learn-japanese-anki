@@ -36,9 +36,9 @@ describe("kana chapters", () => {
     );
     for (const unit of kanaUnits) {
       for (const card of unit.cards) {
-        assert.ok((card.front as { char: string }).char);
-        assert.ok((card.back as { romaji: string }).romaji);
-        assert.ok((card.back as { mnemonic: string }).mnemonic);
+        assert.ok("char" in card.front && card.front.char);
+        assert.ok("romaji" in card.back && card.back.romaji);
+        assert.ok("mnemonic" in card.back && card.back.mnemonic);
       }
     }
   });
