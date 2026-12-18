@@ -1,13 +1,21 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import type { QueueCounts } from "../../server/queue.ts";
 import type { RatingPreview } from "../../server/scheduler.ts";
 import type { CardBack, CardFront, UnitKind } from "../../shared/cards.ts";
 import { motionDuration } from "../../shared/motion.ts";
+import { readAutoPlaySound, writeAutoPlaySound } from "../audio/autoplay-preference.ts";
+import { useAudioManifest } from "../audio/manifest.ts";
+import { useCardAudio } from "../audio/useCardAudio.ts";
+import { AutoPlayToggle } from "../components/AutoPlayToggle.tsx";
+import { PlaySoundButton } from "../components/PlaySoundButton.tsx";
 import { RollingNumber } from "../components/RollingNumber.tsx";
 import { StudyCard } from "../components/StudyCard.tsx";
+import { VoiceCredit } from "../components/VoiceCredit.tsx";
 import { revalidationFlags } from "../shell/revalidation-flags.ts";
 import { navigateOnClick } from "../shell/router.ts";
 import { useRevalidate } from "../shell/useRevalidate.ts";
+
+function noop() {}
 
 type StudyItem = {
   cardId: number;
@@ -116,7 +124,17 @@ function slideTransform(phase: SlidePhase): string {
   return "translateX(0)";
 }
 
-function CardStack({ item, revealed }: { item: StudyItem; revealed: boolean }) {
+function CardStack({
+  item,
+  revealed,
+  onReveal,
+  audio,
+}: {
+  item: StudyItem;
+  revealed: boolean;
+  onReveal: () => void;
+  audio: ReactNode;
+}) {
   const slides = useCardSlides(item, revealed);
   const duration = motionDuration(200, prefersReducedMotion());
 
@@ -138,6 +156,8 @@ function CardStack({ item, revealed }: { item: StudyItem; revealed: boolean }) {
             front={slide.item.front}
             back={slide.item.back}
             revealed={slide.revealed}
+            onReveal={slide.cardId === item.cardId ? onReveal : noop}
+            audio={slide.cardId === item.cardId ? audio : null}
           />
         </div>
       ))}
@@ -199,6 +219,14 @@ export function Study() {
   const [error, setError] = useState<string | null>(null);
   const rateButtons = useRef<(HTMLButtonElement | null)[]>([]);
   const submittingRef = useRef(false);
+  const manifest = useAudioManifest();
+  const [autoPlaySound, setAutoPlaySound] = useState(() => readAutoPlaySound());
+  const cardAudio = useCardAudio(
+    manifest,
+    data?.item
+      ? { unitKind: data.item.unitKind, front: data.item.front, back: data.item.back }
+      : null,
+  );
 
   const load = useCallback(() => {
     void fetch("/api/study").then((res) => {
@@ -226,11 +254,30 @@ export function Study() {
     };
   }, [revealed]);
 
+  const reveal = useCallback(() => {
+    setRevealed(true);
+    if (autoPlaySound) cardAudio.play();
+  }, [autoPlaySound, cardAudio.play]);
+
+  const toggleAutoPlaySound = useCallback(() => {
+    setAutoPlaySound((prev) => {
+      const next = !prev;
+      writeAutoPlaySound(next);
+      return next;
+    });
+  }, []);
+
   useEffect(() => {
     function handleSpace(event: KeyboardEvent) {
       if (isActivatableTarget(event.target) || revealed) return;
       event.preventDefault();
-      setRevealed(true);
+      reveal();
+    }
+
+    function handleReplayKey(event: KeyboardEvent) {
+      if (!revealed) return;
+      event.preventDefault();
+      cardAudio.play();
     }
 
     function handleRatingKey(event: KeyboardEvent) {
@@ -242,12 +289,13 @@ export function Study() {
     function onKeydown(event: KeyboardEvent) {
       if (!data?.item || isModifiedOrRepeat(event) || isEditableTarget(event.target)) return;
       if (event.key === " ") handleSpace(event);
+      else if (event.key.toLowerCase() === "r") handleReplayKey(event);
       else handleRatingKey(event);
     }
 
     window.addEventListener("keydown", onKeydown);
     return () => window.removeEventListener("keydown", onKeydown);
-  }, [data?.item, revealed, submitting]);
+  }, [data?.item, revealed, submitting, reveal, cardAudio.play]);
 
   const rate = useCallback(
     async (item: StudyItem, rating: number) => {
@@ -297,9 +345,10 @@ export function Study() {
             </span>
           )}
         </span>
-        <span className="shrink-0 tabular-nums">
+        <span className="flex shrink-0 items-center gap-1.5 tabular-nums">
           <RollingNumber value={data.counts.due} /> due ·{" "}
           <RollingNumber value={data.counts.newAvailable} /> new
+          <AutoPlayToggle on={autoPlaySound} onToggle={toggleAutoPlaySound} />
         </span>
       </p>
 
@@ -309,7 +358,13 @@ export function Study() {
         </p>
       )}
 
-      <CardStack item={item} revealed={revealed} />
+      <CardStack
+        item={item}
+        revealed={revealed}
+        onReveal={reveal}
+        audio={cardAudio.available ? <PlaySoundButton onPlay={cardAudio.play} /> : null}
+      />
+      <VoiceCredit voice={manifest?.voice ?? ""} />
 
       <div className="border-hairline bg-paper sticky bottom-0 -mx-4 mt-6 border-t px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:-mx-6 sm:px-6">
         {revealed ? (
@@ -335,7 +390,7 @@ export function Study() {
         ) : (
           <button
             type="button"
-            onClick={() => setRevealed(true)}
+            onClick={reveal}
             className="bg-ink text-paper focus-visible:ring-accent focus-visible:ring-offset-paper w-full rounded-lg py-3.5 text-base font-medium transition-[opacity,transform] hover:opacity-90 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none active:scale-[0.97]"
           >
             Show answer
