@@ -1,36 +1,37 @@
-# Practice tab: go over learned cards again without end
+# Make the card recordings with VOICEVOX
 
 Depends on: LJA-6
 
 ## Goal
-A new Practice tab lets the user go over every card they have already learned, as many times as they like, without changing their study schedule.
+One command makes a recorded Japanese voice for every card, so the sound built in LJA-6 has something to play.
 
 ## Done-check (must be able to pass or fail)
-On the running app, signed in:
-1. The header shows Map, Study, Practice and Stats. Practice opens `/practice`, with the page title "Practice", and is marked as the current page there.
-2. `/practice` shows one card the user has already been introduced to in Study (it has been rated at least once). It never shows a card the user has not met.
-3. The card behaves as it does on Study after LJA-6: click, "Show answer" or Space turns it; the reading and the definition show; the recording plays; "Play sound" and the sound switch work and share the same on/off choice.
-4. After the card is turned, a "Next" button (and Space or Enter) brings another card. There are no rating buttons.
-5. It never ends. Every learned card is shown once, in random order, before any card is shown a second time; then the order is shuffled again and it carries on. The same card never comes twice in a row unless it is the only one.
-6. A row of filters, All, Kana, Kanji, Vocabulary and Grammar, limits practice to that kind. A kind with no learned cards is disabled. The page shows how many cards are in the current selection and how many have been practised in this visit.
-7. Practising changes nothing in the schedule: after any number of practice cards, the "due" and "new" counts on Study and the Map, every number on Stats, and the rows in the `user_cards` and `review_logs` tables are exactly what they were.
-8. A user who has learned no cards yet sees a short message saying so and a link to `/study`.
-9. Signed out, `/practice` goes to the sign-in page like the other pages, and the data it loads answers 401. The data response is `Cache-Control: no-store`.
+`npm run audio` is already in `package.json` and runs `scripts/audio.ts`, which this ticket writes. With a VOICEVOX engine at `VOICEVOX_URL` (default `http://127.0.0.1:50021`):
+1. `npm run audio` reads every card in the seed data, works out each card's text with the same function the app uses (LJA-6), and for each distinct text makes one AAC `.m4a` file in the app's audio folder, named by a hash of the text, the voice and the voice settings. It then writes the list file in the shape LJA-6 defined, including the voice's name as the engine reports it.
+2. The voice is chosen by `VOICEVOX_SPEAKER` (a style id). Its name is read from the engine's `/speakers`, never hard-coded.
+3. Words are spoken a little slower than the engine's default (speed 0.9) and sentences slower still (0.85), with a short silence before the first sound so it is not clipped.
+4. For vocabulary, the engine is given the written word (起きる), and the kana it says it will speak is compared with the card's reading (おきる), ignoring the difference between hiragana and katakana and how long vowels are written. On a mismatch the reading in kana is spoken instead.
+5. An overrides file, kept beside the script and not in the seed data, maps a card's text to the exact text or kana the engine should be given. It ships with entries for the kana that cannot be said alone (ん, っ, ー and their katakana) and is otherwise empty.
+6. Every run writes a review sheet (a text or CSV file, not committed): one line per recording with the card kind, the text, what the engine said it would speak, and whether a fallback or an override was used.
+7. Run again with nothing changed, it makes no engine calls for files that exist and reports "0 made". Changing the voice or a setting makes new files. It never deletes a file.
+8. `npm run audio -- --sample` makes about twelve texts (three of each kind, taken from the seed) in each voice listed in `VOICEVOX_SAMPLE_SPEAKERS` into a separate samples folder outside the app's audio folder, with file names that say the voice and the text, and does not touch the list file.
+9. With no engine reachable, or `ffmpeg` missing, it stops with a one-line reason and changes nothing.
 
 ## Proof wanted
 - `npm run gates` output, green.
-- Tests on a seeded test database for the practice data: only introduced cards, the kind filter, another user's cards never appear, and no write to `user_cards` or `review_logs`.
-- Unit tests for the ordering rule in step 5.
-- A new flow `tools/verify/flows/practice.mjs`, passing in `node tools/verify/drive.mjs all`: a fresh user sees step 8; after that user rates a few cards in Study, Practice shows only those cards, goes round more than once, and the counts on Study and the table row counts are unchanged afterwards. Screenshots of the tab, a turned card, the filters and the empty state.
+- Tests that run the generator against a fake engine started inside the test, with the encoder replaced by a stand-in: steps 1, 2, 4 (a match and a mismatch), 5, 7, 8 and 9. A test for the kana comparison on its own, with long-vowel and katakana cases.
+- The report says that no real engine was called and no real recording was made or listened to.
 
 ## Known
-- "Learned" means the user has a schedule row for the card. Nothing else marks a card as met.
-- Practice is deliberately outside the FSRS schedule. The user asked to "revisit and re-practise the things I was learning, infinitely".
-- The look follows Study: same card, same spacing, same tokens in `app.css`.
-- Add the Practice page to `docs/react-rebuild/feature-inventory.md`.
+- The engine's API: `GET /speakers` lists voices and their style ids; `POST /audio_query?text=…&speaker=N` returns a JSON query that includes `kana` (what will be spoken) and settings such as `speedScale` and `prePhonemeLength`; `POST /synthesis?speaker=N` with that JSON as the body returns a WAV file.
+- There are 667 cards and roughly 560 distinct texts. At about 48 kbit/s mono the whole set is a few megabytes, small enough to commit.
+- Compress with `ffmpeg` only. It is installed where the recordings will be made.
+- The real recordings are made after this ticket by a person's session on the Mac mini, who listens to the samples, picks the voice, runs the command and commits the files. Do not commit real recordings and do not try to reach a real engine while building.
+- Grammar example sentences have no kana to check against (辛い can be からい or つらい). The review sheet and the overrides file are how a person catches and fixes those.
 
 ## Constraints
 - No change to the database schema, the migration, or the seed data.
 - No new dependency.
+- Do not change the `scripts` section of `package.json`; the `audio` entry is already there and the orchestrator blocks any ticket that edits it.
 - Do not edit gate or CI configuration.
 - Commit locally on the branch the orchestrator checked out. Do not push.
