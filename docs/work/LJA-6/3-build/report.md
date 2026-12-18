@@ -68,6 +68,31 @@ gates` still green (238 tests) and `npm run build` still produces a working bund
 could not re-run the browser flow myself (same sandbox restriction), so this is
 verified by DOM semantics and gate/build output, not by a second live Chrome run.
 
+## Bug fix #2: orchestrator's browser run, second pass
+
+Past that, the orchestrator's real Chrome hit a second failure: `assertHappyPath`'s next
+wait ("turning the card played its recording once") timed out stuck at `paused: true` —
+the card now had its `<audio>` element and its recording preloaded, but tapping it never
+actually started playback.
+
+Root cause: Chrome's autoplay gate requires a trusted user gesture before `play()` is
+allowed to succeed. The flow was "tapping" the card and the Play sound button with
+`element.click()` and firing the R key with `dispatchEvent(new KeyboardEvent(...))` —
+both run from page script via `Runtime.evaluate`. Those fire the click/keydown handlers
+exactly like a real event would, but neither counts as browser-level user activation;
+only a genuine input event from the browser's own input pipeline does. The shipped
+feature calls `play()` synchronously inside the click handler specifically so a real
+tap/key satisfies that gate for real users — the flow just wasn't exercising it as a
+real user would, so Chrome correctly refused every `play()` call it made.
+
+Fix: added `CdpSession.clickOn()`/`pressKey()` to `tools/verify/lib/cdp.mjs`, which
+dispatch real `Input.dispatchMouseEvent`/`dispatchKeyEvent` CDP commands — the same
+mechanism Puppeteer/Playwright use for this exact reason — and switched every
+audio-triggering interaction in `card-audio.mjs` to them (card taps, the Play sound
+button, R). Rating clicks, which never touch audio, were left as plain `.click()`. No
+product code changed this time — `src/client/` and the bundle are untouched by this
+commit. `npm run gates` still green; I still could not run the browser flow myself.
+
 ## What I could not verify
 - Nobody heard a real voice; the real recordings don't exist yet — this ticket ships
   only the empty manifest and fixture bytes made up for tests.
