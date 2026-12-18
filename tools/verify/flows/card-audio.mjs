@@ -85,7 +85,7 @@ function ratingButtonsVisible(cdp) {
 }
 
 async function revealCurrentCard(cdp) {
-  await cdp.evalExpr(`[...document.querySelectorAll(".text-8xl")].at(-1)?.click()`);
+  await cdp.clickOn(`[...document.querySelectorAll(".text-8xl")].at(-1)`);
   await waitFor(async () => ((await ratingButtonsVisible(cdp)) ? true : null), {
     label: "tapping the card revealed it",
   });
@@ -132,15 +132,13 @@ async function assertHappyPath(cdp, log, shot, card) {
   if (buttonSize.width < 44 || buttonSize.height < 44) {
     throw new Error(`Play sound button too small: ${JSON.stringify(buttonSize)}`);
   }
-  await cdp.evalExpr(`document.querySelector('button[aria-label="Play sound"]').click()`);
+  await cdp.clickOn(`document.querySelector('button[aria-label="Play sound"]')`);
   await waitFor(async () => (await audioPaused(cdp)) === false, {
     label: "the Play sound button replayed the recording",
   });
   await log('step 4: the "Play sound" button is at least 44px square and replays the recording');
 
-  await cdp.evalExpr(
-    `window.dispatchEvent(new KeyboardEvent("keydown", { key: "r", bubbles: true }))`,
-  );
+  await cdp.pressKey("r");
   await waitFor(async () => (await audioPaused(cdp)) === false, {
     label: "the R key replayed the recording",
   });
@@ -157,9 +155,7 @@ async function assertNoRecording(cdp, log, card) {
   await revealCurrentCard(cdp);
   if (await playButtonPresent(cdp))
     throw new Error("Play sound button shown for a card with no recording");
-  await cdp.evalExpr(
-    `window.dispatchEvent(new KeyboardEvent("keydown", { key: "r", bubbles: true }))`,
-  );
+  await cdp.pressKey("r");
   if (!(await ratingButtonsVisible(cdp))) throw new Error("R key broke a card with no recording");
   await log(
     `step 8: card ${card.cardId} (${card.kind}, "${card.text}") has no mapped recording — turns fine, no Play sound button, R does nothing`,
@@ -197,7 +193,7 @@ async function assertAutoPlayToggle(cdp, log, shot, baseUrl) {
     throw new Error("turning the card auto-played despite autoplay being off");
   await log("step 5: with autoplay off, turning the card does not play the recording");
 
-  await cdp.evalExpr(`document.querySelector('button[aria-label="Play sound"]').click()`);
+  await cdp.clickOn(`document.querySelector('button[aria-label="Play sound"]')`);
   await waitFor(async () => (await audioPaused(cdp)) === false, {
     label: "Play sound still works with autoplay off",
   });
