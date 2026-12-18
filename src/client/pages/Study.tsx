@@ -1,21 +1,18 @@
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { QueueCounts } from "../../server/queue.ts";
 import type { RatingPreview } from "../../server/scheduler.ts";
 import type { CardBack, CardFront, UnitKind } from "../../shared/cards.ts";
-import { motionDuration } from "../../shared/motion.ts";
-import { readAutoPlaySound, writeAutoPlaySound } from "../audio/autoplay-preference.ts";
-import { useAudioManifest } from "../audio/manifest.ts";
-import { useCardAudio } from "../audio/useCardAudio.ts";
+import { useAutoPlaySound } from "../audio/useAutoPlaySound.ts";
+import { useCardAudioPanel } from "../audio/useCardAudioPanel.tsx";
 import { AutoPlayToggle } from "../components/AutoPlayToggle.tsx";
-import { PlaySoundButton } from "../components/PlaySoundButton.tsx";
+import { BottomActionBar } from "../components/BottomActionBar.tsx";
+import { CardStack } from "../components/CardStack.tsx";
 import { RollingNumber } from "../components/RollingNumber.tsx";
-import { StudyCard } from "../components/StudyCard.tsx";
-import { VoiceCredit } from "../components/VoiceCredit.tsx";
+import { ShowAnswerButton } from "../components/ShowAnswerButton.tsx";
 import { revalidationFlags } from "../shell/revalidation-flags.ts";
 import { navigateOnClick } from "../shell/router.ts";
+import { useCardReveal } from "../shell/useCardReveal.ts";
 import { useRevalidate } from "../shell/useRevalidate.ts";
-
-function noop() {}
 
 type StudyItem = {
   cardId: number;
@@ -40,130 +37,6 @@ const RATING_BG: Record<1 | 2 | 3 | 4, string> = {
   3: "bg-good",
   4: "bg-accent",
 };
-
-function prefersReducedMotion(): boolean {
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-
-function isEditableTarget(target: EventTarget | null): boolean {
-  const el = target as HTMLElement | null;
-  return !!el && ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName);
-}
-
-function isActivatableTarget(target: EventTarget | null): boolean {
-  const el = target as HTMLElement | null;
-  return !!el && ["BUTTON", "A"].includes(el.tagName);
-}
-
-function isModifiedOrRepeat(event: KeyboardEvent): boolean {
-  return event.metaKey || event.ctrlKey || event.altKey || event.repeat;
-}
-
-type SlidePhase = "enter" | "idle" | "leave";
-type Slide = { cardId: number; item: StudyItem; revealed: boolean; phase: SlidePhase };
-
-function useCardSlides(item: StudyItem, revealed: boolean): Slide[] {
-  const [slides, setSlides] = useState<Slide[]>(() => [
-    { cardId: item.cardId, item, revealed, phase: "idle" },
-  ]);
-  const timers = useRef<number[]>([]);
-
-  useEffect(() => {
-    setSlides((prev) => {
-      if (prev.some((slide) => slide.cardId === item.cardId)) {
-        return prev.map((slide) => (slide.cardId === item.cardId ? { ...slide, item } : slide));
-      }
-
-      for (const timer of timers.current) window.clearTimeout(timer);
-      timers.current = [];
-
-      const duration = motionDuration(200, prefersReducedMotion());
-      if (duration === 0) {
-        return [{ cardId: item.cardId, item, revealed: false, phase: "idle" }];
-      }
-
-      timers.current.push(
-        window.setTimeout(() => {
-          setSlides((cur) =>
-            cur.map((slide) =>
-              slide.cardId === item.cardId ? { ...slide, phase: "idle" } : slide,
-            ),
-          );
-        }, duration),
-        window.setTimeout(() => {
-          setSlides((cur) => cur.filter((slide) => slide.cardId === item.cardId));
-        }, duration * 2),
-      );
-
-      return [
-        ...prev.map((slide) => ({ ...slide, phase: "leave" as const })),
-        { cardId: item.cardId, item, revealed: false, phase: "enter" as const },
-      ];
-    });
-  }, [item]);
-
-  useEffect(() => {
-    setSlides((prev) =>
-      prev.map((slide) => (slide.cardId === item.cardId ? { ...slide, revealed } : slide)),
-    );
-  }, [revealed, item.cardId]);
-
-  useEffect(
-    () => () => {
-      for (const timer of timers.current) window.clearTimeout(timer);
-    },
-    [],
-  );
-
-  return slides;
-}
-
-function slideTransform(phase: SlidePhase): string {
-  if (phase === "leave") return "translateX(-24px)";
-  if (phase === "enter") return "translateX(24px)";
-  return "translateX(0)";
-}
-
-function CardStack({
-  item,
-  revealed,
-  onReveal,
-  audio,
-}: {
-  item: StudyItem;
-  revealed: boolean;
-  onReveal: () => void;
-  audio: ReactNode;
-}) {
-  const slides = useCardSlides(item, revealed);
-  const duration = motionDuration(200, prefersReducedMotion());
-
-  return (
-    <div className="grid">
-      {slides.map((slide) => (
-        <div
-          key={slide.cardId}
-          className="col-start-1 row-start-1 transition-[transform,opacity] ease-out"
-          style={{
-            transitionDuration: `${duration}ms`,
-            transitionDelay: slide.phase === "enter" ? `${duration}ms` : "0ms",
-            transform: slideTransform(slide.phase),
-            opacity: slide.phase === "idle" ? 1 : 0,
-          }}
-        >
-          <StudyCard
-            kind={slide.item.unitKind}
-            front={slide.item.front}
-            back={slide.item.back}
-            revealed={slide.revealed}
-            onReveal={slide.cardId === item.cardId ? onReveal : noop}
-            audio={slide.cardId === item.cardId ? audio : null}
-          />
-        </div>
-      ))}
-    </div>
-  );
-}
 
 function EmptyState({ data }: { data: StudyData }) {
   const nextCardTime = data.laterToday
@@ -214,15 +87,12 @@ function EmptyState({ data }: { data: StudyData }) {
 
 export function Study() {
   const [data, setData] = useState<StudyData | null>(null);
-  const [revealed, setRevealed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const rateButtons = useRef<(HTMLButtonElement | null)[]>([]);
   const submittingRef = useRef(false);
-  const manifest = useAudioManifest();
-  const [autoPlaySound, setAutoPlaySound] = useState(() => readAutoPlaySound());
-  const cardAudio = useCardAudio(
-    manifest,
+  const [autoPlaySound, toggleAutoPlaySound] = useAutoPlaySound();
+  const { play, playButton, voiceCredit } = useCardAudioPanel(
     data?.item
       ? { unitKind: data.item.unitKind, front: data.item.front, back: data.item.back }
       : null,
@@ -241,11 +111,21 @@ export function Study() {
   useEffect(load, [load]);
   useRevalidate(load);
 
-  const cardId = data?.item?.cardId;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: must re-run only when the card identity changes, not on every data refresh of the same card
-  useEffect(() => {
-    setRevealed(false);
-  }, [cardId]);
+  const handleRatingKey = useCallback(
+    (event: KeyboardEvent) => {
+      if (submitting || !/^[1-4]$/.test(event.key)) return;
+      event.preventDefault();
+      rateButtons.current[Number(event.key) - 1]?.click();
+    },
+    [submitting],
+  );
+
+  const { revealed, reveal } = useCardReveal(data?.item?.cardId ?? null, {
+    active: data?.item != null,
+    autoPlaySound,
+    play,
+    onAfterReveal: handleRatingKey,
+  });
 
   useEffect(() => {
     revalidationFlags.answerRevealed = revealed;
@@ -253,49 +133,6 @@ export function Study() {
       revalidationFlags.answerRevealed = false;
     };
   }, [revealed]);
-
-  const reveal = useCallback(() => {
-    setRevealed(true);
-    if (autoPlaySound) cardAudio.play();
-  }, [autoPlaySound, cardAudio.play]);
-
-  const toggleAutoPlaySound = useCallback(() => {
-    setAutoPlaySound((prev) => {
-      const next = !prev;
-      writeAutoPlaySound(next);
-      return next;
-    });
-  }, []);
-
-  useEffect(() => {
-    function handleSpace(event: KeyboardEvent) {
-      if (isActivatableTarget(event.target) || revealed) return;
-      event.preventDefault();
-      reveal();
-    }
-
-    function handleReplayKey(event: KeyboardEvent) {
-      if (!revealed) return;
-      event.preventDefault();
-      cardAudio.play();
-    }
-
-    function handleRatingKey(event: KeyboardEvent) {
-      if (!revealed || submitting || !/^[1-4]$/.test(event.key)) return;
-      event.preventDefault();
-      rateButtons.current[Number(event.key) - 1]?.click();
-    }
-
-    function onKeydown(event: KeyboardEvent) {
-      if (!data?.item || isModifiedOrRepeat(event) || isEditableTarget(event.target)) return;
-      if (event.key === " ") handleSpace(event);
-      else if (event.key.toLowerCase() === "r") handleReplayKey(event);
-      else handleRatingKey(event);
-    }
-
-    window.addEventListener("keydown", onKeydown);
-    return () => window.removeEventListener("keydown", onKeydown);
-  }, [data?.item, revealed, submitting, reveal, cardAudio.play]);
 
   const rate = useCallback(
     async (item: StudyItem, rating: number) => {
@@ -358,15 +195,10 @@ export function Study() {
         </p>
       )}
 
-      <CardStack
-        item={item}
-        revealed={revealed}
-        onReveal={reveal}
-        audio={cardAudio.available ? <PlaySoundButton onPlay={cardAudio.play} /> : null}
-      />
-      <VoiceCredit voice={manifest?.voice ?? ""} />
+      <CardStack item={item} revealed={revealed} onReveal={reveal} audio={playButton} />
+      {voiceCredit}
 
-      <div className="border-hairline bg-paper sticky bottom-0 -mx-4 mt-6 border-t px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:-mx-6 sm:px-6">
+      <BottomActionBar>
         {revealed ? (
           <div className="grid grid-cols-4 gap-2">
             {item.previews.map((preview, i) => (
@@ -388,16 +220,9 @@ export function Study() {
             ))}
           </div>
         ) : (
-          <button
-            type="button"
-            onClick={reveal}
-            className="bg-ink text-paper focus-visible:ring-accent focus-visible:ring-offset-paper w-full rounded-lg py-3.5 text-base font-medium transition-[opacity,transform] hover:opacity-90 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none active:scale-[0.97]"
-          >
-            Show answer
-            <span className="ml-1.5 hidden text-sm opacity-70 sm:inline">(space)</span>
-          </button>
+          <ShowAnswerButton onReveal={reveal} />
         )}
-      </div>
+      </BottomActionBar>
     </>
   );
 }

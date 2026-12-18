@@ -3,7 +3,7 @@ import { type AudioManifest, recordingText, recordingUrl } from "../../shared/ca
 import type { CardBack, CardFront, UnitKind } from "../../shared/cards.ts";
 import { pause, play, preload } from "./player.ts";
 
-type CardAudioItem = { unitKind: UnitKind; front: CardFront; back: CardBack };
+export type CardAudioItem = { unitKind: UnitKind; front: CardFront; back: CardBack };
 
 export function useCardAudio(
   manifest: AudioManifest | null,
