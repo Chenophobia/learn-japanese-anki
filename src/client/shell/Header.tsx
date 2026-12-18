@@ -4,6 +4,7 @@ import { ThemeToggle } from "./ThemeToggle.tsx";
 const LINKS: ReadonlyArray<{ href: string; label: string }> = [
   { href: "/", label: "Map" },
   { href: "/study", label: "Study" },
+  { href: "/practice", label: "Practice" },
   { href: "/stats", label: "Stats" },
 ];
 
