@@ -17,7 +17,7 @@ import {
 } from "../../../src/server/db/schema.ts";
 import { recordReview } from "../../../src/server/queue.ts";
 import { Rating } from "../../../src/server/scheduler.ts";
-import { clientFixture, serve } from "./serve.ts";
+import { AUDIO_FIXTURE_BYTES, clientFixture, serve } from "./serve.ts";
 
 let base = "";
 let server: Server;
@@ -91,6 +91,39 @@ describe("app shell", () => {
   it("refuses methods it does not handle", async () => {
     const res = await fetch(`${base}/`, { method: "DELETE" });
     assert.strictEqual(res.status, 404);
+  });
+});
+
+describe("card recordings under /audio/", () => {
+  it("serves a recording with an audio content type and an immutable cache header", async () => {
+    const res = await fetch(`${base}/audio/abc123.m4a`);
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(res.headers.get("content-type"), "audio/mp4");
+    assert.strictEqual(res.headers.get("cache-control"), "public, max-age=31536000, immutable");
+    assert.deepStrictEqual(Buffer.from(await res.arrayBuffer()), AUDIO_FIXTURE_BYTES);
+  });
+
+  it("answers a range request with 206 and a Content-Range header", async () => {
+    const res = await fetch(`${base}/audio/abc123.m4a`, { headers: { range: "bytes=0-1" } });
+    assert.strictEqual(res.status, 206);
+    assert.strictEqual(res.headers.get("content-range"), `bytes 0-1/${AUDIO_FIXTURE_BYTES.length}`);
+    assert.deepStrictEqual(
+      Buffer.from(await res.arrayBuffer()),
+      AUDIO_FIXTURE_BYTES.subarray(0, 2),
+    );
+  });
+
+  it("404s for a recording that does not exist", async () => {
+    const res = await fetch(`${base}/audio/missing.m4a`);
+    assert.strictEqual(res.status, 404);
+  });
+
+  it("serves the manifest with the voice name and the text-to-file map", async () => {
+    const res = await fetch(`${base}/audio/manifest.json`);
+    assert.deepStrictEqual(await res.json(), {
+      voice: "Zundamon",
+      recordings: { あ: "abc123.m4a" },
+    });
   });
 });
 

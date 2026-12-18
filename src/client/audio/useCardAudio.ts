@@ -1,0 +1,44 @@
+import { useEffect, useState } from "react";
+import { type AudioManifest, recordingText, recordingUrl } from "../../shared/card-audio.ts";
+import type { CardBack, CardFront, UnitKind } from "../../shared/cards.ts";
+import { pause, play, preload } from "./player.ts";
+
+type CardAudioItem = { unitKind: UnitKind; front: CardFront; back: CardBack };
+
+export function useCardAudio(
+  manifest: AudioManifest | null,
+  item: CardAudioItem | null,
+): { available: boolean; play: () => void } {
+  const url =
+    manifest && item
+      ? recordingUrl(manifest, recordingText(item.unitKind, item.front, item.back))
+      : null;
+  const [available, setAvailable] = useState(false);
+
+  useEffect(() => {
+    if (!url) {
+      setAvailable(false);
+      return;
+    }
+    setAvailable(true);
+    const el = preload(url);
+    function onError() {
+      setAvailable(false);
+    }
+    el.addEventListener("error", onError);
+    return () => {
+      el.removeEventListener("error", onError);
+      pause();
+    };
+  }, [url]);
+
+  useEffect(() => {
+    function onVisibilityChange() {
+      if (document.visibilityState === "hidden") pause();
+    }
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", onVisibilityChange);
+  }, []);
+
+  return { available, play: () => (available && url ? play(url) : undefined) };
+}

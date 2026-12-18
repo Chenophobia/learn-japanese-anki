@@ -99,6 +99,7 @@ async function launchChrome(cdpPort) {
       "--headless=new",
       ...LINUX_FLAGS,
       "--disable-gpu",
+      "--mute-audio",
       "--no-first-run",
       "--no-default-browser-check",
       "--disable-extensions",

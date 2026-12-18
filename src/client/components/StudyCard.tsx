@@ -1,4 +1,6 @@
+import type { ReactNode } from "react";
 import type { CardBack, CardFront, UnitKind } from "../../shared/cards.ts";
+import { ReadingLine } from "./ReadingLine.tsx";
 
 const FACE =
   "col-start-1 row-start-1 flex min-h-64 flex-col items-center justify-center gap-6 " +
@@ -27,12 +29,14 @@ function FrontFace({ kind, front }: { kind: UnitKind; front: CardFront }) {
   );
 }
 
-function BackFace({ kind, back }: { kind: UnitKind; back: CardBack }) {
+function BackFace({ kind, back, audio }: { kind: UnitKind; back: CardBack; audio: ReactNode }) {
   if (kind === "kana") {
     const { romaji, mnemonic } = back as { romaji: string; mnemonic: string };
     return (
       <>
-        <p className="text-ink text-2xl font-semibold">{romaji}</p>
+        <ReadingLine audio={audio}>
+          <p className="text-ink text-2xl font-semibold">{romaji}</p>
+        </ReadingLine>
         <p className="text-ink-muted text-sm break-words">{mnemonic}</p>
       </>
     );
@@ -46,7 +50,9 @@ function BackFace({ kind, back }: { kind: UnitKind; back: CardBack }) {
     return (
       <>
         <p className="text-ink text-2xl font-semibold">{meaning}</p>
-        <p className="text-ink-muted text-lg">{reading}</p>
+        <ReadingLine audio={audio}>
+          <p className="text-ink-muted text-lg">{reading}</p>
+        </ReadingLine>
         <p className="text-ink-muted text-sm break-words">{example_word}</p>
       </>
     );
@@ -59,7 +65,9 @@ function BackFace({ kind, back }: { kind: UnitKind; back: CardBack }) {
     };
     return (
       <>
-        <p className="text-ink-muted text-lg">{reading}</p>
+        <ReadingLine audio={audio}>
+          <p className="text-ink-muted text-lg">{reading}</p>
+        </ReadingLine>
         <p className="text-ink text-2xl font-semibold">{meaning}</p>
         <p className="text-ink-muted text-sm break-words">{example_sentence}</p>
       </>
@@ -68,7 +76,9 @@ function BackFace({ kind, back }: { kind: UnitKind; back: CardBack }) {
   const { meaning, example } = back as { meaning: string; example: string };
   return (
     <>
-      <p className="text-ink text-2xl font-semibold">{meaning}</p>
+      <ReadingLine audio={audio}>
+        <p className="text-ink text-2xl font-semibold">{meaning}</p>
+      </ReadingLine>
       <p className="text-ink-muted text-sm break-words">{example}</p>
     </>
   );
@@ -79,14 +89,25 @@ export function StudyCard({
   front,
   back,
   revealed,
+  onReveal,
+  audio,
 }: {
   kind: UnitKind;
   front: CardFront;
   back: CardBack;
   revealed: boolean;
+  onReveal: () => void;
+  audio: ReactNode;
 }) {
   return (
-    <div className="[perspective:1200px]">
+    // biome-ignore lint/a11y/noStaticElementInteractions: Space already reveals globally; this is a pointer-only convenience
+    // biome-ignore lint/a11y/useKeyWithClickEvents: Space already reveals globally; this is a pointer-only convenience
+    <div
+      className={`[perspective:1200px] ${revealed ? "" : "cursor-pointer"}`}
+      onClick={() => {
+        if (!revealed) onReveal();
+      }}
+    >
       <div
         className={`grid transition-transform duration-300 ease-out [transform-style:preserve-3d] ${
           revealed ? "[transform:rotateY(180deg)]" : ""
@@ -101,7 +122,7 @@ export function StudyCard({
           aria-hidden={!revealed}
         >
           <div className="max-w-md space-y-2">
-            <BackFace kind={kind} back={back} />
+            <BackFace kind={kind} back={back} audio={audio} />
           </div>
         </div>
       </div>

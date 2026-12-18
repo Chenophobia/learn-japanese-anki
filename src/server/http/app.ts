@@ -29,7 +29,7 @@ import {
 } from "./cookies.ts";
 import type { ErrorReporter } from "./error-reporter.ts";
 import { renderIndex } from "./page.ts";
-import { readAsset } from "./static.ts";
+import { type Asset, parseRange, readAsset } from "./static.ts";
 
 type AppConfig = { clientDir: string; db: Db };
 
@@ -276,6 +276,24 @@ async function handlePost(config: AppConfig, req: IncomingMessage, res: ServerRe
   res.end("Not found");
 }
 
+function sendAsset(res: ServerResponse, req: IncomingMessage, asset: Asset) {
+  const cacheControl = asset.immutable ? "public, max-age=31536000, immutable" : "no-cache";
+  const range = parseRange(req.headers.range, asset.body.length);
+  if (!range) {
+    res.writeHead(200, { "content-type": asset.type, "cache-control": cacheControl });
+    res.end(asset.body);
+    return;
+  }
+  res.writeHead(206, {
+    "content-type": asset.type,
+    "cache-control": cacheControl,
+    "accept-ranges": "bytes",
+    "content-range": `bytes ${range.start}-${range.end}/${asset.body.length}`,
+    "content-length": String(range.end - range.start + 1),
+  });
+  res.end(asset.body.subarray(range.start, range.end + 1));
+}
+
 export async function handle(config: AppConfig, req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? "/", "http://localhost");
 
@@ -303,11 +321,12 @@ export async function handle(config: AppConfig, req: IncomingMessage, res: Serve
 
   const asset = await readAsset(config.clientDir, url.pathname);
   if (asset) {
-    res.writeHead(200, {
-      "content-type": asset.type,
-      "cache-control": asset.immutable ? "public, max-age=31536000, immutable" : "no-cache",
-    });
-    res.end(asset.body);
+    sendAsset(res, req, asset);
+    return;
+  }
+
+  if (url.pathname.startsWith("/audio/")) {
+    sendText(res, 404, "Not found");
     return;
   }
 

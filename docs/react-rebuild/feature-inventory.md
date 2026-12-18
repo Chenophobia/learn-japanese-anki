@@ -50,6 +50,7 @@ Taken from the SvelteKit app on `main` (commit aa73af4, 2026-12-14). Every line 
 - A rating can't be sent twice. The server only accepts a rating for the card it would serve right now; otherwise it answers "That card already moved on — showing your current card." and the page shows the right card.
 - The next card slides in as the old one slides out (200 ms each way).
 - When nothing is left: "Every card, learned" (curriculum finished), "Next card at <time in the viewer's time zone>" (a learning card comes due later today) or "Done for now", each with a link back to the map.
+- Tapping the card itself reveals it, same as "Show answer" and Space (LJA-6). The turned card plays a recorded voice once (a speaker button beside the reading replays it; so does R); a speaker toggle near the due/new counts turns automatic playing on and off and remembers the choice across a reload. A card with no recording, or one whose recording fails to load, just hides the speaker button. A small "Voice: VOICEVOX — <name>" credit shows under the card once a voice is configured.
 
 ## Stats, `/stats` (LJ-5)
 
