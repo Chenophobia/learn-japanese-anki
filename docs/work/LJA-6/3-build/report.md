@@ -46,6 +46,28 @@
 - Formatting diffs after each edit: `npx biome check --write .`.
 - `knip` flagged an unused exported `CardAudioItem` type: dropped the `export`.
 
+## Bug fix: orchestrator's browser run
+
+The orchestrator ran `tools/verify/drive.mjs all` with real Chrome and `card-audio`
+failed: `assertHappyPath`'s first wait ("recording preloaded while the card front is
+still showing") timed out at 5s with `audioSrc()` stuck on `null` the whole time — never
+flickering, which pointed away from a slow fetch and toward the query target not
+existing at all.
+
+Root cause: `src/client/audio/player.ts`'s `element()` built the shared audio element
+with `new Audio()`, which returns a node that is never inserted into the document.
+`document.querySelector("audio")` — used by the real browser (my test flow) and by
+nothing in the shipped app itself, since `play()`/`pause()` call the module-level
+reference directly — can only ever find nodes that are actually in the DOM, so it
+returned `null` forever regardless of how long the manifest/preload took.
+
+Fix: `element()` now appends the element to `document.body` (with `aria-hidden`, no
+`display:none` — WebKit has a history of refusing to play media elements styled that
+way) the one time it creates it. One line of root cause, one line of fix; `npm run
+gates` still green (238 tests) and `npm run build` still produces a working bundle. I
+could not re-run the browser flow myself (same sandbox restriction), so this is
+verified by DOM semantics and gate/build output, not by a second live Chrome run.
+
 ## What I could not verify
 - Nobody heard a real voice; the real recordings don't exist yet — this ticket ships
   only the empty manifest and fixture bytes made up for tests.
