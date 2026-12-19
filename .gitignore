@@ -5,3 +5,5 @@ node_modules
 .env
 .superpowers/
 deploy/update.log
+/audio-samples/
+/audio-review.csv

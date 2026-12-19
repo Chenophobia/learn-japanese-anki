@@ -9,12 +9,20 @@ import { createTestDb } from "../../support/test-db.ts";
 export const INDEX =
   '<html class="__THEME_CLASS__"><meta name="theme-color" content="__THEME_COLOR__"><div id="root"></div></html>';
 
+export const AUDIO_FIXTURE_BYTES = Buffer.from("fake m4a bytes");
+
 export function clientFixture(): string {
   const dir = mkdtempSync(join(tmpdir(), "client-"));
   mkdirSync(join(dir, "assets"));
+  mkdirSync(join(dir, "audio"));
   writeFileSync(join(dir, "index.html"), INDEX);
   writeFileSync(join(dir, "assets", "app-abc.js"), "console.log(1)");
   writeFileSync(join(dir, "site.webmanifest"), "{}");
+  writeFileSync(
+    join(dir, "audio", "manifest.json"),
+    JSON.stringify({ voice: "Zundamon", recordings: { あ: "abc123.m4a" } }),
+  );
+  writeFileSync(join(dir, "audio", "abc123.m4a"), AUDIO_FIXTURE_BYTES);
   return dir;
 }
 

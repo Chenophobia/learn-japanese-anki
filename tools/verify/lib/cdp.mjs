@@ -113,6 +113,46 @@ export class CdpSession {
     return result.result.value;
   }
 
+  async clickOn(elementExpr) {
+    const rect = await this.evalExpr(`
+      (() => {
+        const el = (${elementExpr});
+        if (!el) throw new Error("click target not found: ${elementExpr.replace(/"/g, "'")}");
+        const r = el.getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+      })()
+    `);
+    await this.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: rect.x, y: rect.y });
+    await this.send("Input.dispatchMouseEvent", {
+      type: "mousePressed",
+      x: rect.x,
+      y: rect.y,
+      button: "left",
+      clickCount: 1,
+    });
+    await this.send("Input.dispatchMouseEvent", {
+      type: "mouseReleased",
+      x: rect.x,
+      y: rect.y,
+      button: "left",
+      clickCount: 1,
+    });
+  }
+
+  async pressKey(key) {
+    const keyCode = key.toUpperCase().charCodeAt(0);
+    const base = {
+      key,
+      code: `Key${key.toUpperCase()}`,
+      windowsVirtualKeyCode: keyCode,
+      nativeVirtualKeyCode: keyCode,
+      text: key,
+      unmodifiedText: key,
+    };
+    await this.send("Input.dispatchKeyEvent", { type: "keyDown", ...base });
+    await this.send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
+  }
+
   async screenshot(path) {
     const { writeFile } = await import("node:fs/promises");
     const { data } = await this.send("Page.captureScreenshot", { format: "png" });

@@ -3,7 +3,7 @@ import type { IncomingMessage, RequestListener, ServerResponse } from "node:http
 import { join } from "node:path";
 import { Rating } from "ts-fsrs";
 import { z } from "zod/mini";
-import type { MapData, StatsData, StudyData } from "../../shared/api.ts";
+import type { MapData, PracticeData, StatsData, StudyData } from "../../shared/api.ts";
 import { parseCardFaces } from "../../shared/cards.ts";
 import { routeForSession } from "../auth/guard.ts";
 import { originAllowed } from "../auth/origin.ts";
@@ -18,6 +18,7 @@ import {
 } from "../auth/session.ts";
 import { getUserByUsername } from "../auth/users.ts";
 import type { Db } from "../db/connect.ts";
+import { parsePracticeKind, practiceCards, practiceCounts } from "../practice.ts";
 import { chapterProgress } from "../progress.ts";
 import { currentUnitId, nextDueTime, nextQueueItem, queueCounts, recordReview } from "../queue.ts";
 import { previewRatings } from "../scheduler.ts";
@@ -32,7 +33,7 @@ import {
 } from "./cookies.ts";
 import type { ErrorReporter } from "./error-reporter.ts";
 import { renderIndex } from "./page.ts";
-import { readAsset } from "./static.ts";
+import { type Asset, parseRange, readAsset } from "./static.ts";
 
 type AppConfig = { clientDir: string; db: Db };
 
@@ -189,6 +190,26 @@ async function handleStudy(config: AppConfig, req: IncomingMessage, res: ServerR
   } satisfies StudyData);
 }
 
+async function handlePractice(
+  config: AppConfig,
+  req: IncomingMessage,
+  res: ServerResponse,
+  url: URL,
+) {
+  const user = await requireUser(config, req, res);
+  if (!user) return;
+  const kind = parsePracticeKind(url.searchParams.get("kind"));
+  const cards = practiceCards(config.db, user.id, kind).map((row) => ({
+    cardId: row.cardId,
+    ...parseCardFaces(row.unitKind, row.frontJson, row.backJson),
+  }));
+  sendJson(res, 200, {
+    kind,
+    counts: practiceCounts(config.db, user.id),
+    cards,
+  } satisfies PracticeData);
+}
+
 async function handleRate(config: AppConfig, req: IncomingMessage, res: ServerResponse) {
   if (rejectCrossOrigin(req, res)) return;
   const user = await requireUser(config, req, res);
@@ -261,6 +282,49 @@ async function handlePost(config: AppConfig, req: IncomingMessage, res: ServerRe
   res.end("Not found");
 }
 
+function sendAsset(res: ServerResponse, req: IncomingMessage, asset: Asset) {
+  const cacheControl = asset.immutable ? "public, max-age=31536000, immutable" : "no-cache";
+  const range = parseRange(req.headers.range, asset.body.length);
+  if (!range) {
+    res.writeHead(200, { "content-type": asset.type, "cache-control": cacheControl });
+    res.end(asset.body);
+    return;
+  }
+  res.writeHead(206, {
+    "content-type": asset.type,
+    "cache-control": cacheControl,
+    "accept-ranges": "bytes",
+    "content-range": `bytes ${range.start}-${range.end}/${asset.body.length}`,
+    "content-length": String(range.end - range.start + 1),
+  });
+  res.end(asset.body.subarray(range.start, range.end + 1));
+}
+
+async function handleGetApi(
+  config: AppConfig,
+  req: IncomingMessage,
+  res: ServerResponse,
+  url: URL,
+): Promise<boolean> {
+  if (url.pathname === "/api/map") {
+    await handleMap(config, req, res);
+    return true;
+  }
+  if (url.pathname === "/api/study") {
+    await handleStudy(config, req, res);
+    return true;
+  }
+  if (url.pathname === "/api/stats") {
+    await handleStats(config, req, res);
+    return true;
+  }
+  if (url.pathname === "/api/practice") {
+    await handlePractice(config, req, res, url);
+    return true;
+  }
+  return false;
+}
+
 export async function handle(config: AppConfig, req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? "/", "http://localhost");
 
@@ -268,16 +332,7 @@ export async function handle(config: AppConfig, req: IncomingMessage, res: Serve
     await handlePost(config, req, res, url);
     return;
   }
-  if (req.method === "GET" && url.pathname === "/api/map") {
-    await handleMap(config, req, res);
-    return;
-  }
-  if (req.method === "GET" && url.pathname === "/api/study") {
-    await handleStudy(config, req, res);
-    return;
-  }
-  if (req.method === "GET" && url.pathname === "/api/stats") {
-    await handleStats(config, req, res);
+  if (req.method === "GET" && (await handleGetApi(config, req, res, url))) {
     return;
   }
   if (req.method !== "GET" && req.method !== "HEAD") {
@@ -288,11 +343,12 @@ export async function handle(config: AppConfig, req: IncomingMessage, res: Serve
 
   const asset = await readAsset(config.clientDir, url.pathname);
   if (asset) {
-    res.writeHead(200, {
-      "content-type": asset.type,
-      "cache-control": asset.immutable ? "public, max-age=31536000, immutable" : "no-cache",
-    });
-    res.end(asset.body);
+    sendAsset(res, req, asset);
+    return;
+  }
+
+  if (url.pathname.startsWith("/audio/")) {
+    sendText(res, 404, "Not found");
     return;
   }
 

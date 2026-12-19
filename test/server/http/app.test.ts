@@ -17,7 +17,7 @@ import {
 } from "../../../src/server/db/schema.ts";
 import { recordReview } from "../../../src/server/queue.ts";
 import { Rating } from "../../../src/server/scheduler.ts";
-import { clientFixture, serve } from "./serve.ts";
+import { AUDIO_FIXTURE_BYTES, clientFixture, serve } from "./serve.ts";
 
 let base = "";
 let server: Server;
@@ -91,6 +91,39 @@ describe("app shell", () => {
   it("refuses methods it does not handle", async () => {
     const res = await fetch(`${base}/`, { method: "DELETE" });
     assert.strictEqual(res.status, 404);
+  });
+});
+
+describe("card recordings under /audio/", () => {
+  it("serves a recording with an audio content type and an immutable cache header", async () => {
+    const res = await fetch(`${base}/audio/abc123.m4a`);
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(res.headers.get("content-type"), "audio/mp4");
+    assert.strictEqual(res.headers.get("cache-control"), "public, max-age=31536000, immutable");
+    assert.deepStrictEqual(Buffer.from(await res.arrayBuffer()), AUDIO_FIXTURE_BYTES);
+  });
+
+  it("answers a range request with 206 and a Content-Range header", async () => {
+    const res = await fetch(`${base}/audio/abc123.m4a`, { headers: { range: "bytes=0-1" } });
+    assert.strictEqual(res.status, 206);
+    assert.strictEqual(res.headers.get("content-range"), `bytes 0-1/${AUDIO_FIXTURE_BYTES.length}`);
+    assert.deepStrictEqual(
+      Buffer.from(await res.arrayBuffer()),
+      AUDIO_FIXTURE_BYTES.subarray(0, 2),
+    );
+  });
+
+  it("404s for a recording that does not exist", async () => {
+    const res = await fetch(`${base}/audio/missing.m4a`);
+    assert.strictEqual(res.status, 404);
+  });
+
+  it("serves the manifest with the voice name and the text-to-file map", async () => {
+    const res = await fetch(`${base}/audio/manifest.json`);
+    assert.deepStrictEqual(await res.json(), {
+      voice: "Zundamon",
+      recordings: { あ: "abc123.m4a" },
+    });
   });
 });
 
@@ -333,6 +366,131 @@ describe("GET /api/stats", () => {
     assert.strictEqual(body.chapters.length, 1);
     assert.strictEqual(body.chapters[0].title, "Ch1");
     assert.strictEqual(body.chapters[0].units[0].introduced, 1);
+  });
+});
+
+describe("GET /api/practice", () => {
+  let practiceBase = "";
+  let practiceServer: Server;
+  let practiceDb: Db;
+
+  beforeEach(async () => {
+    ({ base: practiceBase, server: practiceServer, db: practiceDb } = await serve(clientFixture()));
+  });
+
+  afterEach(() => {
+    practiceServer.close();
+  });
+
+  it("refuses an anonymous visitor, never cached", async () => {
+    const res = await fetch(`${practiceBase}/api/practice`);
+    assert.strictEqual(res.status, 401);
+    assert.strictEqual(res.headers.get("cache-control"), "no-store");
+  });
+
+  it("returns only cards the user has rated at least once, never another user's", async () => {
+    const user = await seedUserIn(practiceDb, "practice-ok", "pw-123456");
+    const other = await seedUserIn(practiceDb, "practice-other", "pw-123456");
+    const session = await createSession(practiceDb, user.id, false);
+    const ch = first(
+      practiceDb
+        .insert(chapters)
+        .values({ order: 1, title: "Ch1", kind: "kana" })
+        .returning()
+        .all(),
+    );
+    const unit = makeKanaUnit(practiceDb, ch.id, 1, "U1", 5);
+    const learned = makeKanaCard(practiceDb, unit.id, 1, "あ");
+    const unmet = makeKanaCard(practiceDb, unit.id, 2, "い");
+    recordReview(practiceDb, user.id, learned.id, Rating.Good);
+    recordReview(practiceDb, other.id, unmet.id, Rating.Good);
+
+    const res = await fetch(`${practiceBase}/api/practice`, {
+      headers: { cookie: sessionCookie(session.id) },
+    });
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(res.headers.get("cache-control"), "no-store");
+    const body = await res.json();
+    assert.strictEqual(body.cards.length, 1);
+    assert.strictEqual(body.cards[0].cardId, learned.id);
+    assert.strictEqual(body.cards[0].front.char, "あ");
+  });
+
+  it("filters by kind and reports counts per kind", async () => {
+    const user = await seedUserIn(practiceDb, "practice-kind", "pw-123456");
+    const session = await createSession(practiceDb, user.id, false);
+    const ch = first(
+      practiceDb
+        .insert(chapters)
+        .values({ order: 1, title: "Ch1", kind: "kana" })
+        .returning()
+        .all(),
+    );
+    const kanaUnit = makeKanaUnit(practiceDb, ch.id, 1, "Kana", 5);
+    const kanjiUnit = first(
+      practiceDb
+        .insert(units)
+        .values({ chapterId: ch.id, order: 2, title: "Kanji", kind: "kanji", dailyCap: 5 })
+        .returning()
+        .all(),
+    );
+    const kanaCard = makeKanaCard(practiceDb, kanaUnit.id, 1, "あ");
+    const kanjiCard = first(
+      practiceDb
+        .insert(cards)
+        .values({
+          unitId: kanjiUnit.id,
+          order: 1,
+          frontJson: '{"char":"日"}',
+          backJson: '{"meaning":"sun","reading":"にち","example_word":"日本"}',
+        })
+        .returning()
+        .all(),
+    );
+    recordReview(practiceDb, user.id, kanaCard.id, Rating.Good);
+    recordReview(practiceDb, user.id, kanjiCard.id, Rating.Good);
+
+    const res = await fetch(`${practiceBase}/api/practice?kind=kanji`, {
+      headers: { cookie: sessionCookie(session.id) },
+    });
+    const body = await res.json();
+    assert.strictEqual(body.kind, "kanji");
+    assert.deepStrictEqual(body.counts, { kana: 1, kanji: 1, vocab: 0, grammar: 0 });
+    assert.strictEqual(body.cards.length, 1);
+    assert.strictEqual(body.cards[0].cardId, kanjiCard.id);
+  });
+
+  it("never writes: review_logs and user_cards are unchanged after repeated reads", async () => {
+    const user = await seedUserIn(practiceDb, "practice-ro", "pw-123456");
+    const session = await createSession(practiceDb, user.id, false);
+    const ch = first(
+      practiceDb
+        .insert(chapters)
+        .values({ order: 1, title: "Ch1", kind: "kana" })
+        .returning()
+        .all(),
+    );
+    const unit = makeKanaUnit(practiceDb, ch.id, 1, "U1", 5);
+    const card = makeKanaCard(practiceDb, unit.id, 1, "あ");
+    recordReview(practiceDb, user.id, card.id, Rating.Good);
+
+    const before = {
+      userCards: practiceDb.select().from(userCards).all().length,
+      reviewLogs: practiceDb.select().from(reviewLogs).all().length,
+    };
+    for (let i = 0; i < 3; i++) {
+      await fetch(`${practiceBase}/api/practice`, {
+        headers: { cookie: sessionCookie(session.id) },
+      });
+      await fetch(`${practiceBase}/api/practice?kind=kana`, {
+        headers: { cookie: sessionCookie(session.id) },
+      });
+    }
+    const after = {
+      userCards: practiceDb.select().from(userCards).all().length,
+      reviewLogs: practiceDb.select().from(reviewLogs).all().length,
+    };
+    assert.deepStrictEqual(after, before);
   });
 });
 
