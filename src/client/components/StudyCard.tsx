@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { CardBack, CardFront, UnitKind } from "../../shared/cards.ts";
+import { toRomaji } from "../../shared/romaji.ts";
 import { ReadingLine } from "./ReadingLine.tsx";
 
 const FACE =
@@ -29,6 +30,19 @@ function FrontFace({ kind, front }: { kind: UnitKind; front: CardFront }) {
   );
 }
 
+function ReadingWithRomaji({ reading, audio }: { reading: string; audio: ReactNode }) {
+  return (
+    <>
+      <ReadingLine audio={audio}>
+        <p className="text-ink-muted text-lg">{reading}</p>
+      </ReadingLine>
+      <p className="text-ink-muted text-sm break-words" lang="ja-Latn">
+        {toRomaji(reading)}
+      </p>
+    </>
+  );
+}
+
 function BackFace({ kind, back, audio }: { kind: UnitKind; back: CardBack; audio: ReactNode }) {
   if (kind === "kana") {
     const { romaji, mnemonic } = back as { romaji: string; mnemonic: string };
@@ -50,9 +64,7 @@ function BackFace({ kind, back, audio }: { kind: UnitKind; back: CardBack; audio
     return (
       <>
         <p className="text-ink text-2xl font-semibold">{meaning}</p>
-        <ReadingLine audio={audio}>
-          <p className="text-ink-muted text-lg">{reading}</p>
-        </ReadingLine>
+        <ReadingWithRomaji reading={reading} audio={audio} />
         <p className="text-ink-muted text-sm break-words">{example_word}</p>
       </>
     );
@@ -65,9 +77,7 @@ function BackFace({ kind, back, audio }: { kind: UnitKind; back: CardBack; audio
     };
     return (
       <>
-        <ReadingLine audio={audio}>
-          <p className="text-ink-muted text-lg">{reading}</p>
-        </ReadingLine>
+        <ReadingWithRomaji reading={reading} audio={audio} />
         <p className="text-ink text-2xl font-semibold">{meaning}</p>
         <p className="text-ink-muted text-sm break-words">{example_sentence}</p>
       </>

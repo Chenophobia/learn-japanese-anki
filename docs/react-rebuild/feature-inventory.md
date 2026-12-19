@@ -45,6 +45,7 @@ Taken from the SvelteKit app on `main` (commit aa73af4, 2026-12-14). Every line 
 
 - The unit title, a "New" pill for a first-time card, and "N due · M new" rolling.
 - A card that flips in 3D to show the answer. Front and back by kind: kana (character; romaji and mnemonic), kanji (character; meaning, reading, example word), vocab (word; reading, meaning, example sentence), grammar (pattern; meaning, example). The hidden face is inert and hidden from screen readers. The card keeps its height while flipping.
+- Turned kanji and vocab cards also show Hepburn romaji (`lang="ja-Latn"`), derived in the browser from the reading and nothing stored, smaller and muted under the reading (LJA-9).
 - "Show answer (space)". Then four buttons, Again, Hard, Good, Easy, coloured, each with its interval, in a bar pinned to the bottom (safe-area aware).
 - Keyboard: space reveals, 1 to 4 rate after reveal. Ignored while typing in a field, with a modifier key, or on key repeat.
 - A rating can't be sent twice. The server only accepts a rating for the card it would serve right now; otherwise it answers "That card already moved on — showing your current card." and the page shows the right card.
