@@ -80,9 +80,11 @@ function installReplayCounter(cdp) {
     (() => {
       if (window.__replayCount !== undefined) return true;
       window.__replayCount = 0;
-      document.querySelector("audio").addEventListener("seeked", () => {
-        window.__replayCount++;
-      });
+      for (const type of ["seeked", "playing"]) {
+        document.querySelector("audio").addEventListener(type, () => {
+          window.__replayCount++;
+        });
+      }
       return true;
     })()
   `);
