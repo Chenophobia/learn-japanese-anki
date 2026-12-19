@@ -1,5 +1,9 @@
 export type UnitKind = "kana" | "kanji" | "vocab" | "grammar";
 
+export type PracticeKind = "all" | UnitKind;
+
+export const PRACTICE_KINDS: readonly PracticeKind[] = ["all", "kana", "kanji", "vocab", "grammar"];
+
 export type KanaFront = { char: string };
 export type KanaBack = { romaji: string; mnemonic: string };
 
