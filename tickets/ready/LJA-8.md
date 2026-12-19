@@ -28,6 +28,8 @@ On the running app, signed in:
 - A new flow `tools/verify/flows/practice.mjs`, passing in `node tools/verify/drive.mjs all`: a fresh user sees step 12; after that user rates a few cards in Study, Practice shows only those cards, goes round more than once, "Again soon" brings a card back within six, and the two tables hold the same rows afterwards. Screenshots of the tab at desktop width and at 320 px, a turned card, the filters and the empty state.
 
 ## Known
+- An earlier run of this ticket built the page and it is already merged into the branch you start from, with its design note and report under `docs/work/LJA-8/`. It ran out of time, not ideas. Do not rebuild. Read what is there, check every done-check line against it, fix what falls short, and bring the two notes up to date.
+- Two faults were found in that run and fixed by hand before you start; confirm both hold. First, a card that came round again while its old slide was still leaving stayed invisible, because each new card cancelled the slide clean-up; the slides are now one current and one outgoing. Study never showed this because a card never recurs there. Second, four links did not fit the header at 320 px.
 - "Learned" means the user has a schedule row for the card. Nothing else marks a card as met.
 - Practice is deliberately outside the FSRS schedule. The user asked to "revisit and re-practise the things I was learning, infinitely".
 - The whole learned set is small (at most 667 cards). Loading it once and doing the shuffling in the browser is fine, and makes "no writes" true by construction.
