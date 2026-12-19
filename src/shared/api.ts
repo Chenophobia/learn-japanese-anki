@@ -1,5 +1,5 @@
 import { z } from "zod/mini";
-import { cardFacesSchema, unitKindSchema } from "./cards.ts";
+import { cardFacesSchema, practiceKindSchema, unitKindSchema } from "./cards.ts";
 
 const queueCountsSchema = z.object({ due: z.number(), newAvailable: z.number() });
 export type QueueCounts = z.infer<typeof queueCountsSchema>;
@@ -62,6 +62,15 @@ export const studyDataSchema = z.object({
   laterToday: z.nullable(z.string()),
 });
 export type StudyData = z.infer<typeof studyDataSchema>;
+
+const practiceCardSchema = z.intersection(cardFacesSchema, z.object({ cardId: z.number() }));
+
+export const practiceDataSchema = z.object({
+  kind: practiceKindSchema,
+  counts: z.object({ kana: z.number(), kanji: z.number(), vocab: z.number(), grammar: z.number() }),
+  cards: z.array(practiceCardSchema),
+});
+export type PracticeData = z.infer<typeof practiceDataSchema>;
 
 export const mapDataSchema = z.object({
   chapters: z.array(chapterProgressSchema),

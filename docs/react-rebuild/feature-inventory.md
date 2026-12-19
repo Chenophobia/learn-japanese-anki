@@ -25,7 +25,7 @@ Taken from the SvelteKit app on `main` (commit aa73af4, 2026-12-14). Every line 
 
 ## The app shell (LJ-2)
 
-- A sticky header with Map, Study and Stats. The current page is bold with an accent bar under it (a separate bar, not a bottom border, for Safari).
+- A sticky header with Map, Study, Practice and Stats. The current page is bold with an accent bar under it (a separate bar, not a bottom border, for Safari). It still fits on one line at 320px wide.
 - A theme toggle, sun and moon icons that swap with a rotation. The choice is stored in a `theme` cookie for a year and painted on the very first byte of HTML, so a reload never flashes the wrong theme. The `theme-color` meta follows it (`#f6f7f8` light, `#14171c` dark).
 - Home-screen install: icons, `site.webmanifest`, apple touch icon, the title "Japanese" on the home screen, standalone mode (groundwork serves these; LJ-2 keeps them).
 - Coming back to the tab (it was hidden, or restored from the back-forward cache) reloads the page's data, so another device's progress shows up. It does not reload while a rating is being sent or while an answer is showing unrated.
@@ -45,11 +45,23 @@ Taken from the SvelteKit app on `main` (commit aa73af4, 2026-12-14). Every line 
 
 - The unit title, a "New" pill for a first-time card, and "N due · M new" rolling.
 - A card that flips in 3D to show the answer. Front and back by kind: kana (character; romaji and mnemonic), kanji (character; meaning, reading, example word), vocab (word; reading, meaning, example sentence), grammar (pattern; meaning, example). The hidden face is inert and hidden from screen readers. The card keeps its height while flipping.
+- Turned kanji and vocab cards also show Hepburn romaji (`lang="ja-Latn"`), derived in the browser from the reading and nothing stored, smaller and muted under the reading (LJA-9).
 - "Show answer (space)". Then four buttons, Again, Hard, Good, Easy, coloured, each with its interval, in a bar pinned to the bottom (safe-area aware).
 - Keyboard: space reveals, 1 to 4 rate after reveal. Ignored while typing in a field, with a modifier key, or on key repeat.
 - A rating can't be sent twice. The server only accepts a rating for the card it would serve right now; otherwise it answers "That card already moved on — showing your current card." and the page shows the right card.
 - The next card slides in as the old one slides out (200 ms each way).
 - When nothing is left: "Every card, learned" (curriculum finished), "Next card at <time in the viewer's time zone>" (a learning card comes due later today) or "Done for now", each with a link back to the map.
+- Tapping the card itself reveals it, same as "Show answer" and Space (LJA-6). The turned card plays a recorded voice once (a speaker button beside the reading replays it; so does R); a speaker toggle near the due/new counts turns automatic playing on and off and remembers the choice across a reload. A card with no recording, or one whose recording fails to load, just hides the speaker button. A small "Voice: VOICEVOX — <name>" credit shows under the card once a voice is configured.
+
+## Practice, `/practice` (LJA-8)
+
+- Shows one card at a time from every card the user has already met in Study (has a `user_cards` row), picked at random; the card turns, plays its recording, and shares the sound on/off choice exactly as Study does. Never shows a card from another user or one never met.
+- Once turned, "Show answer" is replaced by "Next" (also Space or Enter) and a plainer "Again soon" — no colours borrowed from the rating buttons.
+- "Next" shows every card in the current filter once, in random order, before any repeats, then reshuffles and continues without end; the same card never repeats back-to-back unless it is the only one. "Again soon" also advances, and puts the current card back four to six cards later (or as late as the remaining order allows) — remembered only until the page is left.
+- Filters All, Kana, Kanji, Vocab, Grammar restrict the pool; a kind with no learned cards is disabled. The choice lives in `?kind=` and survives a reload. The page shows how many cards are in the current selection.
+- A quiet line under the card says practice doesn't change the review schedule — it is read-only: the data request only ever selects, never writes, so `user_cards` and `review_logs` are untouched no matter how much is practised.
+- Coming back to the tab never reshuffles or swaps the card on screen — unlike Study, Practice does not reload its data on visibility change.
+- No cards learned yet: a short message and a link to `/study`.
 
 ## Stats, `/stats` (LJ-5)
 

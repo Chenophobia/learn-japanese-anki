@@ -1,4 +1,7 @@
+import type { ReactNode } from "react";
 import type { CardFaces } from "../../shared/cards.ts";
+import { toRomaji } from "../../shared/romaji.ts";
+import { ReadingLine } from "./ReadingLine.tsx";
 
 const FACE =
   "col-start-1 row-start-1 flex min-h-64 flex-col items-center justify-center gap-6 " +
@@ -29,12 +32,27 @@ function FrontFace({ faces }: { faces: CardFaces }) {
   }
 }
 
-function BackFace({ faces }: { faces: CardFaces }) {
+function ReadingWithRomaji({ reading, audio }: { reading: string; audio: ReactNode }) {
+  return (
+    <>
+      <ReadingLine audio={audio}>
+        <p className="text-ink-muted text-lg">{reading}</p>
+      </ReadingLine>
+      <p className="text-ink-muted text-sm break-words" lang="ja-Latn">
+        {toRomaji(reading)}
+      </p>
+    </>
+  );
+}
+
+function BackFace({ faces, audio }: { faces: CardFaces; audio: ReactNode }) {
   switch (faces.unitKind) {
     case "kana":
       return (
         <>
-          <p className="text-ink text-2xl font-semibold">{faces.back.romaji}</p>
+          <ReadingLine audio={audio}>
+            <p className="text-ink text-2xl font-semibold">{faces.back.romaji}</p>
+          </ReadingLine>
           <p className="text-ink-muted text-sm break-words">{faces.back.mnemonic}</p>
         </>
       );
@@ -42,14 +60,14 @@ function BackFace({ faces }: { faces: CardFaces }) {
       return (
         <>
           <p className="text-ink text-2xl font-semibold">{faces.back.meaning}</p>
-          <p className="text-ink-muted text-lg">{faces.back.reading}</p>
+          <ReadingWithRomaji reading={faces.back.reading} audio={audio} />
           <p className="text-ink-muted text-sm break-words">{faces.back.example_word}</p>
         </>
       );
     case "vocab":
       return (
         <>
-          <p className="text-ink-muted text-lg">{faces.back.reading}</p>
+          <ReadingWithRomaji reading={faces.back.reading} audio={audio} />
           <p className="text-ink text-2xl font-semibold">{faces.back.meaning}</p>
           <p className="text-ink-muted text-sm break-words">{faces.back.example_sentence}</p>
         </>
@@ -57,7 +75,9 @@ function BackFace({ faces }: { faces: CardFaces }) {
     case "grammar":
       return (
         <>
-          <p className="text-ink text-2xl font-semibold">{faces.back.meaning}</p>
+          <ReadingLine audio={audio}>
+            <p className="text-ink text-2xl font-semibold">{faces.back.meaning}</p>
+          </ReadingLine>
           <p className="text-ink-muted text-sm break-words">{faces.back.example}</p>
         </>
       );
@@ -68,7 +88,17 @@ function BackFace({ faces }: { faces: CardFaces }) {
   }
 }
 
-export function StudyCard({ faces, revealed }: { faces: CardFaces; revealed: boolean }) {
+export function StudyCard({
+  faces,
+  revealed,
+  onReveal,
+  audio,
+}: {
+  faces: CardFaces;
+  revealed: boolean;
+  onReveal: () => void;
+  audio: ReactNode;
+}) {
   return (
     <div className="[perspective:1200px]">
       <div
@@ -76,16 +106,23 @@ export function StudyCard({ faces, revealed }: { faces: CardFaces; revealed: boo
           revealed ? "[transform:rotateY(180deg)]" : ""
         }`}
       >
-        <div className={FACE} inert={revealed} aria-hidden={revealed}>
+        <button
+          type="button"
+          tabIndex={-1}
+          className={`${FACE} cursor-pointer`}
+          inert={revealed}
+          aria-hidden={revealed}
+          onClick={onReveal}
+        >
           <FrontFace faces={faces} />
-        </div>
+        </button>
         <div
           className={`${FACE} [transform:rotateY(180deg)]`}
           inert={!revealed}
           aria-hidden={!revealed}
         >
           <div className="max-w-md space-y-2">
-            <BackFace faces={faces} />
+            <BackFace faces={faces} audio={audio} />
           </div>
         </div>
       </div>
