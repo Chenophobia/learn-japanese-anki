@@ -1,32 +1,18 @@
 import { and, asc, eq, sql } from "drizzle-orm";
-import type { UnitKind } from "../shared/cards.ts";
+import type { ChapterProgress, UnitProgress } from "../shared/api.ts";
+import { unitKindSchema } from "../shared/cards.ts";
 import type { Db } from "./db/connect.ts";
 import { cards, chapters, units, userCards } from "./db/schema.ts";
 import { currentUnitId } from "./queue.ts";
-import type { ChapterKind } from "./seed/types.ts";
 
 export const MATURE_STABILITY_DAYS = 21;
 export const REVIEW_STATE = 2;
 
-export type UnitProgress = {
-  id: number;
-  title: string;
-  kind: UnitKind;
-  total: number;
-  introduced: number;
-  mature: number;
-  status: "done" | "current" | "locked";
-};
-
-export type ChapterProgress = {
-  id: number;
-  title: string;
-
-  kind: ChapterKind;
-  total: number;
-  introduced: number;
-  units: UnitProgress[];
-};
+function statusAt(index: number, currentIndex: number): UnitProgress["status"] {
+  if (index < currentIndex) return "done";
+  if (index === currentIndex) return "current";
+  return "locked";
+}
 
 export function chapterProgress(db: Db, userId: number): ChapterProgress[] {
   const rows = db
@@ -60,7 +46,7 @@ export function chapterProgress(db: Db, userId: number): ChapterProgress[] {
       chapter = {
         id: row.chapterId,
         title: row.chapterTitle,
-        kind: row.chapterKind as ChapterKind,
+        kind: unitKindSchema.parse(row.chapterKind),
         total: 0,
         introduced: 0,
         units: [],
@@ -72,11 +58,11 @@ export function chapterProgress(db: Db, userId: number): ChapterProgress[] {
     chapter.units.push({
       id: row.unitId,
       title: row.unitTitle,
-      kind: row.unitKind as UnitKind,
+      kind: unitKindSchema.parse(row.unitKind),
       total: row.total,
       introduced: row.introduced,
       mature: row.mature ?? 0,
-      status: index < currentIndex ? "done" : index === currentIndex ? "current" : "locked",
+      status: statusAt(index, currentIndex),
     });
   });
 

@@ -1,30 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { QueueCounts } from "../../server/queue.ts";
-import type { RatingPreview } from "../../server/scheduler.ts";
-import type { CardBack, CardFront, UnitKind } from "../../shared/cards.ts";
+import { errorSchema, type StudyData, type StudyItem, studyDataSchema } from "../../shared/api.ts";
 import { motionDuration } from "../../shared/motion.ts";
 import { RollingNumber } from "../components/RollingNumber.tsx";
 import { StudyCard } from "../components/StudyCard.tsx";
+import { readJson } from "../shell/readJson.ts";
 import { revalidationFlags } from "../shell/revalidation-flags.ts";
 import { navigateOnClick } from "../shell/router.ts";
 import { useRevalidate } from "../shell/useRevalidate.ts";
-
-type StudyItem = {
-  cardId: number;
-  unitTitle: string;
-  unitKind: UnitKind;
-  isNew: boolean;
-  front: CardFront;
-  back: CardBack;
-  previews: RatingPreview[];
-};
-
-type StudyData = {
-  counts: QueueCounts;
-  item: StudyItem | null;
-  curriculumFinished: boolean;
-  laterToday: string | null;
-};
 
 const RATING_BG: Record<1 | 2 | 3 | 4, string> = {
   1: "bg-again",
@@ -38,13 +20,11 @@ function prefersReducedMotion(): boolean {
 }
 
 function isEditableTarget(target: EventTarget | null): boolean {
-  const el = target as HTMLElement | null;
-  return !!el && ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName);
+  return target instanceof HTMLElement && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
 }
 
 function isActivatableTarget(target: EventTarget | null): boolean {
-  const el = target as HTMLElement | null;
-  return !!el && ["BUTTON", "A"].includes(el.tagName);
+  return target instanceof HTMLElement && ["BUTTON", "A"].includes(target.tagName);
 }
 
 function isModifiedOrRepeat(event: KeyboardEvent): boolean {
@@ -133,12 +113,7 @@ function CardStack({ item, revealed }: { item: StudyItem; revealed: boolean }) {
             opacity: slide.phase === "idle" ? 1 : 0,
           }}
         >
-          <StudyCard
-            kind={slide.item.unitKind}
-            front={slide.item.front}
-            back={slide.item.back}
-            revealed={slide.revealed}
-          />
+          <StudyCard faces={slide.item} revealed={slide.revealed} />
         </div>
       ))}
     </div>
@@ -206,7 +181,7 @@ export function Study() {
         window.location.href = "/login";
         return;
       }
-      void res.json().then((body: StudyData) => setData(body));
+      void readJson(res, studyDataSchema).then(setData);
     });
   }, []);
 
@@ -214,10 +189,11 @@ export function Study() {
   useRevalidate(load);
 
   const cardId = data?.item?.cardId;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: must re-run only when the card identity changes, not on every data refresh of the same card
-  useEffect(() => {
+  const [shownCardId, setShownCardId] = useState(cardId);
+  if (shownCardId !== cardId) {
+    setShownCardId(cardId);
     setRevealed(false);
-  }, [cardId]);
+  }
 
   useEffect(() => {
     revalidationFlags.answerRevealed = revealed;
@@ -267,8 +243,7 @@ export function Study() {
           return;
         }
         if (!res.ok) {
-          const body: { error: string } = await res.json();
-          setError(body.error);
+          setError((await readJson(res, errorSchema)).error);
         }
         load();
       } finally {

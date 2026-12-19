@@ -5,8 +5,10 @@ import {
   type Grade,
   generatorParameters,
   Rating,
-  type State,
+  State,
 } from "ts-fsrs";
+import type { RatingPreview } from "../shared/api.ts";
+import { at } from "./db/rows.ts";
 
 const scheduler = fsrs(generatorParameters({ enable_fuzz: true }));
 
@@ -31,6 +33,8 @@ type ReviewLogFields = {
   scheduledDays: number;
 };
 
+const STATES = [State.New, State.Learning, State.Review, State.Relearning];
+
 function toCard(row: UserCardRow): Card {
   return {
     due: new Date(row.due),
@@ -41,9 +45,9 @@ function toCard(row: UserCardRow): Card {
     learning_steps: row.learningSteps,
     reps: row.reps,
     lapses: row.lapses,
-    state: row.state as State,
-    last_review: row.lastReview ? new Date(row.lastReview) : undefined,
-  } as Card;
+    state: at(STATES, row.state),
+    ...(row.lastReview ? { last_review: new Date(row.lastReview) } : {}),
+  };
 }
 
 function toRow(card: Card): UserCardRow {
@@ -64,31 +68,28 @@ export function newUserCard(now: Date): UserCardRow {
   return toRow(createEmptyCard(now));
 }
 
-const LABELS = {
-  [Rating.Again]: "Again",
-  [Rating.Hard]: "Hard",
-  [Rating.Good]: "Good",
-  [Rating.Easy]: "Easy",
-} as const;
-const GRADES: Grade[] = [Rating.Again, Rating.Hard, Rating.Good, Rating.Easy];
-
-export type RatingPreview = { rating: 1 | 2 | 3 | 4; label: string; interval: string };
+const CHOICES = [
+  { grade: Rating.Again, rating: 1, label: "Again" },
+  { grade: Rating.Hard, rating: 2, label: "Hard" },
+  { grade: Rating.Good, rating: 3, label: "Good" },
+  { grade: Rating.Easy, rating: 4, label: "Easy" },
+] as const;
 
 export function previewRatings(row: UserCardRow, now: Date): RatingPreview[] {
   const outcomes = scheduler.repeat(toCard(row), now);
-  return GRADES.map((grade) => ({
-    rating: grade as 1 | 2 | 3 | 4,
-    label: LABELS[grade],
+  return CHOICES.map(({ grade, rating, label }) => ({
+    rating,
+    label,
     interval: formatInterval(now, outcomes[grade].card.due),
   }));
 }
 
 export function applyRating(
   row: UserCardRow,
-  rating: number,
+  rating: Grade,
   now: Date,
 ): { next: UserCardRow; log: ReviewLogFields } {
-  const outcome = scheduler.repeat(toCard(row), now)[rating as Grade];
+  const outcome = scheduler.repeat(toCard(row), now)[rating];
   return {
     next: toRow(outcome.card),
     log: {

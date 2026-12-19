@@ -1,3 +1,5 @@
+import { redirectSchema } from "../../shared/api.ts";
+import { readJson } from "./readJson.ts";
 import { navigateOnClick } from "./router.ts";
 import { ThemeToggle } from "./ThemeToggle.tsx";
 
@@ -9,8 +11,7 @@ const LINKS: ReadonlyArray<{ href: string; label: string }> = [
 
 async function signOut() {
   const res = await fetch("/logout", { method: "POST" });
-  const data = (await res.json()) as { redirectTo: string };
-  window.location.href = data.redirectTo;
+  window.location.href = (await readJson(res, redirectSchema)).redirectTo;
 }
 
 export function Header({ path }: { path: string }) {

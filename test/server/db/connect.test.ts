@@ -6,7 +6,6 @@ import { afterEach, describe, it } from "node:test";
 import Database from "better-sqlite3";
 import { sql } from "drizzle-orm";
 import { connect } from "../../../src/server/db/connect.ts";
-import { at } from "../../../src/server/db/rows.ts";
 
 const dirs: string[] = [];
 
@@ -26,8 +25,7 @@ describe("connect", () => {
     connect(file);
 
     const probe = new Database(file, { readonly: true });
-    const rows = probe.pragma("journal_mode") as Array<{ journal_mode: string }>;
-    const mode = at(rows, 0).journal_mode;
+    const mode = probe.pragma("journal_mode", { simple: true });
     probe.close();
 
     assert.strictEqual(mode, "delete");
@@ -52,9 +50,9 @@ describe("connect", () => {
 
     assert.deepStrictEqual(readdirSync(join(file, "..")), ["app.db"]);
     const reopened = new Database(file, { readonly: true });
-    const row = reopened.prepare("select id from probe").get() as { id: number };
+    const row = reopened.prepare("select id from probe").get();
     reopened.close();
 
-    assert.strictEqual(row.id, 42);
+    assert.deepStrictEqual(row, { id: 42 });
   });
 });

@@ -1,6 +1,10 @@
 import { useEffect, useRef } from "react";
-import type { ChapterProgress, UnitProgress } from "../../server/progress.ts";
-import type { Stats as StatsPayload } from "../../server/stats.ts";
+import {
+  type ChapterProgress,
+  type Stats as StatsPayload,
+  statsDataSchema,
+  type UnitProgress,
+} from "../../shared/api.ts";
 import {
   HEATMAP_WEEKS,
   type HeatCell,
@@ -10,8 +14,6 @@ import {
 } from "../../shared/heatmap.ts";
 import { DisclosureChevron } from "../components/DisclosureChevron.tsx";
 import { useAuthedJson } from "../shell/useAuthedJson.ts";
-
-type StatsData = { stats: StatsPayload; chapters: ChapterProgress[] };
 
 const WEEKDAY_ROWS = [
   { key: "sun", label: "" },
@@ -145,8 +147,9 @@ function ChapterRow({ chapter }: { chapter: ChapterProgress }) {
 }
 
 function monthLabel(cell: HeatCell, labelled: boolean[], months: number[]): string | null {
-  if (cell.row !== 0 || !labelled[cell.column]) return null;
-  return MONTH_NAMES[months[cell.column] as number] ?? null;
+  const month = months[cell.column];
+  if (cell.row !== 0 || !labelled[cell.column] || month === undefined) return null;
+  return MONTH_NAMES[month] ?? null;
 }
 
 function Heatmap({ stats }: { stats: StatsPayload }) {
@@ -155,9 +158,12 @@ function Heatmap({ stats }: { stats: StatsPayload }) {
   const cells = heatmapCells(stats.reviewsByDay, now);
   const months = monthByColumn(now);
   const labelled = monthLabelColumns(months);
-  const columns: HeatCell[][] = Array.from({ length: HEATMAP_WEEKS }, (_, c) =>
+  const columns = Array.from({ length: HEATMAP_WEEKS }, (_, c) =>
     cells.filter((cell) => cell.column === c),
-  );
+  ).flatMap((week) => {
+    const [head] = week;
+    return head ? [{ head, week }] : [];
+  });
   const totalReviews = stats.reviewsByDay.reduce((acc, d) => acc + d.count, 0);
 
   useEffect(() => {
@@ -181,9 +187,9 @@ function Heatmap({ stats }: { stats: StatsPayload }) {
               </span>
             ))}
           </div>
-          {columns.map((week) => (
+          {columns.map(({ head, week }) => (
             <div
-              key={(week[0] as HeatCell).date}
+              key={head.date}
               data-testid="heatmap-column"
               className="flex shrink-0 flex-col gap-[3px]"
             >
@@ -191,7 +197,7 @@ function Heatmap({ stats }: { stats: StatsPayload }) {
                 data-testid="heatmap-month"
                 className="text-ink-muted/70 block h-[11px] text-[10px] leading-none whitespace-nowrap"
               >
-                {monthLabel(week[0] as HeatCell, labelled, months)}
+                {monthLabel(head, labelled, months)}
               </span>
               {week.map((cell) => (
                 <span
@@ -234,7 +240,7 @@ function Heatmap({ stats }: { stats: StatsPayload }) {
 }
 
 export function Stats() {
-  const data = useAuthedJson<StatsData>("/api/stats");
+  const data = useAuthedJson("/api/stats", statsDataSchema);
 
   if (!data) return <p className="text-ink-muted text-sm">Loading…</p>;
 

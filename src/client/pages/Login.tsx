@@ -1,6 +1,6 @@
 import { useState } from "react";
-
-type LoginResponse = { redirectTo: string } | { error: string; username?: string };
+import { loginResponseSchema } from "../../shared/api.ts";
+import { readJson } from "../shell/readJson.ts";
 
 export function Login() {
   const [username, setUsername] = useState("");
@@ -16,7 +16,7 @@ export function Login() {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ username, password, remember }),
     });
-    const data = (await res.json()) as LoginResponse;
+    const data = await readJson(res, loginResponseSchema);
     if ("redirectTo" in data) {
       window.location.href = data.redirectTo;
       return;

@@ -1,5 +1,6 @@
 import { and, asc, eq, gt, isNull, lte, sql } from "drizzle-orm";
-import type { UnitKind } from "../shared/cards.ts";
+import type { Grade } from "ts-fsrs";
+import type { QueueCounts } from "../shared/api.ts";
 import type { Db } from "./db/connect.ts";
 import { cards, chapters, reviewLogs, units, userCards } from "./db/schema.ts";
 import { applyRating, newUserCard, type UserCardRow } from "./scheduler.ts";
@@ -9,7 +10,7 @@ type QueueItem = {
   cardId: number;
   unitId: number;
   unitTitle: string;
-  unitKind: UnitKind;
+  unitKind: string;
   frontJson: string;
   backJson: string;
   row: UserCardRow;
@@ -70,8 +71,6 @@ function capState(
   return { unitId, newAvailable: Math.min(capLeft, remainingInUnit) };
 }
 
-export type QueueCounts = { due: number; newAvailable: number };
-
 export function queueCounts(db: Db, userId: number, now: Date = new Date()): QueueCounts {
   const [dueRow] = db
     .select({ n: sql<number>`count(*)` })
@@ -107,7 +106,7 @@ export function nextQueueItem(db: Db, userId: number, now: Date = new Date()): Q
       cardId: review.cardId,
       unitId: review.unitId,
       unitTitle: review.unitTitle,
-      unitKind: review.unitKind as UnitKind,
+      unitKind: review.unitKind,
       frontJson: review.frontJson,
       backJson: review.backJson,
       row: toRow(review.uc),
@@ -139,7 +138,7 @@ export function nextQueueItem(db: Db, userId: number, now: Date = new Date()): Q
     cardId: fresh.cardId,
     unitId,
     unitTitle: fresh.unitTitle,
-    unitKind: fresh.unitKind as UnitKind,
+    unitKind: fresh.unitKind,
     frontJson: fresh.frontJson,
     backJson: fresh.backJson,
     row: newUserCard(now),
@@ -176,7 +175,7 @@ export function recordReview(
   db: Db,
   userId: number,
   cardId: number,
-  rating: number,
+  rating: Grade,
   now: Date = new Date(),
 ): void {
   db.transaction((tx) => {

@@ -85,7 +85,13 @@ async function startLocalApp() {
   return { baseUrl: `http://127.0.0.1:${port}`, dataDir, server, user: VERIFY_USER };
 }
 
-const flowNames = live ? LIVE_FLOWS : wanted === "all" ? available : [wanted];
+function flowsFor(name) {
+  if (name === "live") return LIVE_FLOWS;
+  if (name === "all") return available;
+  return [name];
+}
+
+const flowNames = flowsFor(wanted);
 let local;
 let chrome;
 let failed = 0;
