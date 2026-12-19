@@ -25,7 +25,11 @@ export async function fetchAudioQuery(
   const url = `${baseUrl}/audio_query?text=${encodeURIComponent(text)}&speaker=${speaker}`;
   const res = await fetch(url, { method: "POST" });
   if (!res.ok) throw new Error(`VOICEVOX /audio_query failed: ${res.status}`);
-  return (await res.json()) as AudioQuery;
+  const query = (await res.json()) as Partial<AudioQuery> | null;
+  if (typeof query?.kana !== "string") {
+    throw new Error(`VOICEVOX /audio_query gave no reading (kana) for "${text}"`);
+  }
+  return query as AudioQuery;
 }
 
 export async function fetchSynthesis(
