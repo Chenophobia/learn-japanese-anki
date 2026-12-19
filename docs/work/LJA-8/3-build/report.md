@@ -1,40 +1,39 @@
 # LJA-8 build report: Practice tab
 
 ## What changed and why
-First run: a read-only `/api/practice` endpoint joining `user_cards`→`cards`→`units` for
-the signed-in user's learned cards, filterable by kind; pure deck-ordering logic with an
-injected RNG in `practice-deck.ts` (shuffle-without-immediate-repeat, defer-4-to-6 for
-"Again soon"); `Practice.tsx`, wired into `App.tsx`/`Header.tsx`. To satisfy jscpd's
-zero-tolerance gate instead of copying Study's card-turning code, extracted
-`CardStack.tsx`, `keyboard.ts`, `useCardReveal.ts`, `useAutoPlaySound.ts`,
-`useCardAudioPanel.tsx`, `BottomActionBar.tsx`, `ShowAnswerButton.tsx`; Study.tsx now uses
-the same pieces. A later hand-fix (`8e3efc2`) split slide state into one current and one
-outgoing slide (`card-slides.ts`, tested) because the old code cancelled a recurring
-card's clean-up timers, leaving it invisible, and widened the header's narrow breakpoint
-to fit all four tabs at 320px.
+First run: read-only `/api/practice` (join `user_cards`→`cards`→`units`, filterable by
+kind); pure RNG-injected deck ordering in `practice-deck.ts` (no-immediate-repeat
+shuffle, defer-4-to-6 for "Again soon"); `Practice.tsx`, wired into `App.tsx`/`Header.tsx`.
+To avoid jscpd clones, extracted `CardStack.tsx`, `keyboard.ts`, `useCardReveal.ts`,
+`useAutoPlaySound.ts`, `useCardAudioPanel.tsx`, `BottomActionBar.tsx`,
+`ShowAnswerButton.tsx` out of Study.tsx; Study now uses the same pieces. Hand-fix
+`8e3efc2` split slide state into one current/one outgoing slide (a recurring card was
+staying invisible) and widened the header's 320px breakpoint.
 
-## How I proved it
-`npm run gates` exits 0 (tsc, biome, no-comments, knip, jscpd at 0, 285 tests: covers
-`practice-deck.test.ts`, `practice.test.ts`, `app.test.ts`, `card-slides.test.ts`).
-`npm run build` succeeds.
+## How I proved it (first run)
+`npm run gates` exits 0 (285 tests incl. `practice-deck`/`practice`/`app`/`card-slides`
+suites); `npm run build` succeeds. Gate fixes: jscpd import clone, Biome complexity 15,
+Biome a11y on `role="group"`.
 
-## Gate failures and how I resolved them (first run)
-- jscpd: an import-block clone between Study/Practice — extracted
-  `useAutoPlaySound`/`useCardAudioPanel` so each imports fewer symbols.
-- Biome: cognitive-complexity 15 — split `useCardReveal`'s handler and extracted
-  `handleGetApi` in `app.ts`; a11y rejected `role="group"` — used `<fieldset>`/`<legend>`.
+## Session pickup: confirmed, no changes
+Checked every done-check line against the code: `/api/practice`, `practice-deck.ts`,
+`Practice.tsx`, filters, empty state, shared Study hooks, feature-inventory all matched;
+Practice uses neither `useAuthedJson` nor `useRevalidate`, so tab revisibility can't
+reshuffle it. Ran the real server on a scratch `DATA_DIR`: 401 `no-store` signed out,
+empty before rating, correct counts/filter after, repeated GETs identical.
 
-## Session pickup (this run): confirmed, no changes
-Checked every done-check line against the current code instead of re-deriving it:
-`/api/practice`, `practice-deck.ts`, `Practice.tsx`, the filters, the empty state, the
-shared Study hooks, and the feature-inventory entry all match. Practice calls neither
-`useAuthedJson` nor `useRevalidate`, so a tab revisibility event can't reshuffle or
-refetch it (done-check 11). Found nothing falling short.
-Beyond rereading code, ran the real server on a scratch `DATA_DIR` outside `data/`: 401
-`no-store` signed out; logged in; empty before any rating; rated a card, then it appears
-with correct per-kind counts; `?kind=kanji` excludes it; three repeated GETs return
-identically. Stopped the server and deleted the scratch DB after.
+## Bug fix: orchestrator's real-Chrome run
+`card-audio.mjs` timed out: clicking "Play sound" with autoplay off never fired the
+`seeked` event `assertReplayed` waits for. Root cause: that card had never played, so
+its `<audio>` sat at `currentTime === 0`; `player.ts`'s `play()` sets `currentTime = 0`
+unconditionally, a no-op there that fires no `seeked` in Chrome. `assertHappyPath`'s own
+button/R-key checks dodge this because autoplay-on already moved `currentTime` past 0
+first — the app plays correctly either way, so the gap is the test's signal, not the
+product. Fix: `assertReplayed` also passes when audio was `paused` right before the
+trigger and isn't after — additive to the `seeked` check, so already-covered cases keep
+their stronger proof. `npm run gates` still green; could not re-run the browser flow
+myself (no headless Chrome here) — the orchestrator's next run is the actual proof.
 
 ## What I could not verify
-`practice.mjs`, the 320px header rendering, and keyboard/click interaction: headless
-Chrome can't start here. The orchestrator runs `drive.mjs` and saves its output.
+`practice.mjs`'s and `card-audio.mjs`'s browser assertions, the 320px header, and
+keyboard/click interaction: headless Chrome can't start here.

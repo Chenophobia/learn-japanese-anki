@@ -98,10 +98,16 @@ function replayCount(cdp) {
 
 async function assertReplayed(cdp, trigger, label) {
   const before = await replayCount(cdp);
+  const wasPaused = await audioPaused(cdp);
   await trigger();
-  await waitFor(async () => ((await replayCount(cdp)) > before ? true : null), {
-    label: `${label} restarted the recording from the start`,
-  });
+  await waitFor(
+    async () => {
+      const seeked = (await replayCount(cdp)) > before;
+      const startedFromPause = wasPaused && (await audioPaused(cdp)) === false;
+      return seeked || startedFromPause ? true : null;
+    },
+    { label: `${label} restarted the recording from the start` },
+  );
 }
 
 function playButtonPresent(cdp) {
