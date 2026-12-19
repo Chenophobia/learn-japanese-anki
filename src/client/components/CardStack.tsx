@@ -1,6 +1,15 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { CardBack, CardFront, UnitKind } from "../../shared/cards.ts";
 import { motionDuration } from "../../shared/motion.ts";
+import {
+  advanceSlides,
+  clearOutgoing,
+  initSlides,
+  type SlidePhase,
+  settleEnter,
+  slidesOf,
+  syncRevealed,
+} from "./card-slides.ts";
 import { StudyCard } from "./StudyCard.tsx";
 
 type CardStackItem = {
@@ -16,53 +25,32 @@ function prefersReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-type SlidePhase = "enter" | "idle" | "leave";
-type Slide<Item> = { cardId: number; item: Item; revealed: boolean; phase: SlidePhase };
-
-function useCardSlides<Item extends CardStackItem>(item: Item, revealed: boolean): Slide<Item>[] {
-  const [slides, setSlides] = useState<Slide<Item>[]>(() => [
-    { cardId: item.cardId, item, revealed, phase: "idle" },
-  ]);
+function useCardSlides<Item extends CardStackItem>(item: Item, revealed: boolean) {
+  const [state, setState] = useState(() => initSlides(item, revealed));
   const timers = useRef<number[]>([]);
 
   useEffect(() => {
-    setSlides((prev) => {
-      if (prev.some((slide) => slide.cardId === item.cardId)) {
-        return prev.map((slide) => (slide.cardId === item.cardId ? { ...slide, item } : slide));
-      }
+    setState((prev) => {
+      if (item.cardId === prev.current.cardId) return advanceSlides(prev, item, false);
 
       for (const timer of timers.current) window.clearTimeout(timer);
       timers.current = [];
 
       const duration = motionDuration(200, prefersReducedMotion());
-      if (duration === 0) {
-        return [{ cardId: item.cardId, item, revealed: false, phase: "idle" }];
+      const next = advanceSlides(prev, item, duration === 0);
+
+      if (duration > 0) {
+        timers.current.push(
+          window.setTimeout(() => setState((cur) => settleEnter(cur)), duration),
+          window.setTimeout(() => setState((cur) => clearOutgoing(cur)), duration * 2),
+        );
       }
-
-      timers.current.push(
-        window.setTimeout(() => {
-          setSlides((cur) =>
-            cur.map((slide) =>
-              slide.cardId === item.cardId ? { ...slide, phase: "idle" } : slide,
-            ),
-          );
-        }, duration),
-        window.setTimeout(() => {
-          setSlides((cur) => cur.filter((slide) => slide.cardId === item.cardId));
-        }, duration * 2),
-      );
-
-      return [
-        ...prev.map((slide) => ({ ...slide, phase: "leave" as const })),
-        { cardId: item.cardId, item, revealed: false, phase: "enter" as const },
-      ];
+      return next;
     });
   }, [item]);
 
   useEffect(() => {
-    setSlides((prev) =>
-      prev.map((slide) => (slide.cardId === item.cardId ? { ...slide, revealed } : slide)),
-    );
+    setState((prev) => syncRevealed(prev, item.cardId, revealed));
   }, [revealed, item.cardId]);
 
   useEffect(
@@ -72,7 +60,7 @@ function useCardSlides<Item extends CardStackItem>(item: Item, revealed: boolean
     [],
   );
 
-  return slides;
+  return slidesOf(state);
 }
 
 function slideTransform(phase: SlidePhase): string {
@@ -106,6 +94,7 @@ export function CardStack<Item extends CardStackItem>({
             transitionDelay: slide.phase === "enter" ? `${duration}ms` : "0ms",
             transform: slideTransform(slide.phase),
             opacity: slide.phase === "idle" ? 1 : 0,
+            zIndex: slide.phase === "leave" ? 0 : 1,
           }}
         >
           <StudyCard
